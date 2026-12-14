@@ -30,9 +30,7 @@ begin
                   Addr.Addr := GNAT.Sockets.Inet_Addr (Host);
                   Addr.Port := GNAT.Sockets.Port_Type (Port);
                   GNAT.Sockets.Connect_Socket (Sock, Addr);
-                  M.Net_Sockets.Append (new GNAT.Sockets.Socket_Type'(Sock));
-                  M.Net_Active.Append (True);
-                  H := Natural (M.Net_Sockets.Length);
+                  M.Shared.Registry.Net_Open (Sock, H);
                exception
                   when others =>
                      Ok := False;
@@ -55,8 +53,8 @@ begin
                Sock : GNAT.Sockets.Socket_Type;
                Ok   : Boolean := False;
             begin
-               if H >= 1 and then H <= Natural (M.Net_Sockets.Length) and then M.Net_Active (H) then
-                  Sock := M.Net_Sockets (H).all;
+               M.Shared.Registry.Net_Get (H, Sock, Ok);
+               if Ok then
                   for I in Data'Range loop
                      Buf (Ada.Streams.Stream_Element_Offset (I - Data'First + 1)) := Ada.Streams.Stream_Element (Character'Pos (Data (I)));
                   end loop;
@@ -81,9 +79,10 @@ begin
                Buf     : Ada.Streams.Stream_Element_Array (1 .. 4096);
                Last    : Ada.Streams.Stream_Element_Offset;
                Content : Unbounded_String := To_Unbounded_String ("");
+               Usable  : Boolean;
             begin
-               if H >= 1 and then H <= Natural (M.Net_Sockets.Length) and then M.Net_Active (H) then
-                  Sock := M.Net_Sockets (H).all;
+               M.Shared.Registry.Net_Get (H, Sock, Usable);
+               if Usable then
                   begin
                      GNAT.Sockets.Receive_Socket (Sock, Buf, Last);
                      for I in 1 .. Last loop
@@ -96,7 +95,7 @@ begin
                declare
                   Slot : constant Natural := Allocator.Alloc_Str (M, P);
                begin
-                  Str_At (P, Slot).Chars := Content;
+                  Lang.VM.Text.Assign (Str_At (P, Slot).Chars, To_String (Content));
                   Allocator.Promote_To_Large (P, Slot);
                   if Ins.Has_Dest then
                      Set_Dest (Str_Ptr (Slot));
@@ -108,14 +107,17 @@ begin
             declare
                H : constant Integer :=
                  (if Ins.Args_Count >= 1 then Integer (Unbox_Int (P, Arg (1))) else 0);
+               Sock   : GNAT.Sockets.Socket_Type;
+               Usable : Boolean;
             begin
-               if H >= 1 and then H <= Natural (M.Net_Sockets.Length) and then M.Net_Active (H) then
+               M.Shared.Registry.Net_Get (H, Sock, Usable);
+               if Usable then
                   begin
-                     GNAT.Sockets.Close_Socket (M.Net_Sockets (H).all);
+                     GNAT.Sockets.Close_Socket (Sock);
                   exception
                      when others => null;
                   end;
-                  M.Net_Active (H) := False;
+                  M.Shared.Registry.Net_Retire (H);
                end if;
                if Ins.Has_Dest then
                   Set_Dest (Make_Bool (True));
@@ -137,9 +139,7 @@ begin
                   Addr.Port := GNAT.Sockets.Port_Type (Port);
                   GNAT.Sockets.Bind_Socket (Sock, Addr);
                   GNAT.Sockets.Listen_Socket (Sock);
-                  M.Net_Sockets.Append (new GNAT.Sockets.Socket_Type'(Sock));
-                  M.Net_Active.Append (True);
-                  H := Natural (M.Net_Sockets.Length);
+                  M.Shared.Registry.Net_Open (Sock, H);
                exception
                   when others =>
                      Ok := False;
@@ -160,14 +160,13 @@ begin
                Addr     : GNAT.Sockets.Sock_Addr_Type;
                Ok       : Boolean := True;
                NH       : Natural := 0;
+               Usable   : Boolean;
             begin
-               if H >= 1 and then H <= Natural (M.Net_Sockets.Length) and then M.Net_Active (H) then
-                  Listener := M.Net_Sockets (H).all;
+               M.Shared.Registry.Net_Get (H, Listener, Usable);
+               if Usable then
                   begin
                      GNAT.Sockets.Accept_Socket (Listener, Client, Addr);
-                     M.Net_Sockets.Append (new GNAT.Sockets.Socket_Type'(Client));
-                     M.Net_Active.Append (True);
-                     NH := Natural (M.Net_Sockets.Length);
+                     M.Shared.Registry.Net_Open (Client, NH);
                   exception
                      when others => Ok := False;
                   end;

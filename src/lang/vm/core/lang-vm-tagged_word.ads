@@ -6,10 +6,10 @@ package Lang.VM.Tagged_Word is
    type Tag is mod 2 ** 3;
    for Tag'Size use 3;
 
-   Tag_Heap  : constant Tag := 0;  --  000
-   Tag_Int   : constant Tag := 1;  --  001
-   Tag_Imm   : constant Tag := 2;  --  010
-   Tag_Box   : constant Tag := 3;  --  011
+   Tag_Heap  : constant Tag := 0;
+   Tag_Int   : constant Tag := 1;
+   Tag_Imm   : constant Tag := 2;
+   Tag_Box   : constant Tag := 3;
 
    type Tagged_Word is private;
 

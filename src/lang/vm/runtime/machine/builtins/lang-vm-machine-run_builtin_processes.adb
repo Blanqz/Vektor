@@ -19,16 +19,8 @@ begin
                Name : constant String :=
                  (if Ins.Args_Count >= 1 then To_String (Chars_Of (P, Arg (1))) else "");
                NewPid : Natural;
-               T      : Natural := 1;
             begin
                Spawn_Process (M, Name, NewPid);
-               for I in 2 .. M.Thread_Count loop
-                  if Natural (M.Threads (I).Run_Queue.Length) < Natural (M.Threads (T).Run_Queue.Length) then
-                     T := I;
-                  end if;
-               end loop;
-               M.Processes (NewPid).Assigned_Thread := T;
-               M.Threads (T).Run_Queue.Append (NewPid);
                if Ins.Has_Dest then
                   Set_Dest (Make_Small_Int (Integer_64 (NewPid)));
                end if;
@@ -36,31 +28,32 @@ begin
 
          when VC.Bi_Process_Send =>
             declare
-               Target : constant Process_Access :=
-                 (if Ins.Args_Count >= 1 then Find_Process (M, Natural (Unbox_Int (P, Arg (1)))) else null);
+               Exists : constant Boolean :=
+                 Ins.Args_Count >= 1
+                 and then Find_Process (M, Natural (Unbox_Int (P, Arg (1)))) /= null;
             begin
-               if Target /= null and then Ins.Args_Count >= 2 then
-                  Mail_Push (Target, Deep_Copy (M, P, Target, Arg (2)));
-                  if Target.Status = Proc_Blocked then
-                     Target.Status := Proc_Runnable;
+               if Exists and then Ins.Args_Count >= 2 then
+                  if not Send_Message (M, P, Natural (Unbox_Int (P, Arg (1))), Arg (2)) then
+                     null;
                   end if;
                end if;
                if Ins.Has_Dest then
-                  Set_Dest (Make_Bool (Target /= null));
+                  Set_Dest (Make_Bool (Exists));
                end if;
             end;
 
          when VC.Bi_Process_Receive =>
             begin
+               Drain_Inbox (M);
                if P.Mail_Count > 0 then
                   if Ins.Has_Dest then
-                     Set_Dest (Mail_Pop (P));
+                     Set_Dest (Take_Message (M, P, 0));
                   end if;
                else
                   if P.Depth > 0 then
                      P.Frames (P.Depth).Pc := P.Frames (P.Depth).Pc - 1;
                   end if;
-                  P.Status := Proc_Blocked;
+                  Set_Status (M, P, Proc_Blocked);
                   if P.Blocked_Until = 0 then
                      P.Blocked_Until := Natural'Last;
                   end if;
@@ -69,9 +62,10 @@ begin
 
          when VC.Bi_Process_Try_Receive =>
             begin
+               Drain_Inbox (M);
                if P.Mail_Count > 0 then
                   if Ins.Has_Dest then
-                     Set_Dest (Mail_Pop (P));
+                     Set_Dest (Take_Message (M, P, 0));
                   end if;
                else
                   if Ins.Has_Dest then
@@ -81,6 +75,7 @@ begin
             end;
 
          when VC.Bi_Process_Mail_Count =>
+            Drain_Inbox (M);
             if Ins.Has_Dest then
                Set_Dest (Make_Small_Int (Integer_64 (P.Mail_Count)));
             end if;

@@ -45,6 +45,7 @@ package Lang.VM.IR is
       Recv_Dest     : Natural := 0;
       Has_Recv_Dest : Boolean := False;
       Recv_Timeout  : Natural := 0;
+      Has_Recv_Timeout : Boolean := False;
       Recv_Pattern  : Natural := 0;
       Recv_Guard    : Natural := 0;
    end record;
@@ -57,6 +58,14 @@ package Lang.VM.IR is
    end record;
    package Ir_Param_Vectors is new Ada.Containers.Vectors (Positive, Ir_Param);
 
+   type Limit_Set is record
+      Max_Reductions : Natural := Natural'Last;
+      Max_Memory     : Natural := Natural'Last;
+      Max_Mailbox    : Natural := Natural'Last;
+      Deny           : Natural := 0;
+   end record;
+   No_Limits : constant Limit_Set := (others => <>);
+
    type Ir_Func is record
       Name       : Unbounded_String;
       Params     : Ir_Param_Vectors.Vector;
@@ -65,6 +74,7 @@ package Lang.VM.IR is
       Instrs     : Ir_Instr_Vectors.Vector;
       Owned_Mask : Interfaces.Unsigned_32 := 0;
       Flags      : Natural := 0;
+      Limits     : Limit_Set := No_Limits;
    end record;
 
    package Ir_Func_Vectors is new Ada.Containers.Vectors (Positive, Ir_Func);

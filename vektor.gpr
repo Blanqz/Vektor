@@ -1,11 +1,13 @@
 project Vektor is
+   for Languages use ("Ada", "C");
+
    type Build_Mode_Type is ("debug", "release");
    Build_Mode : Build_Mode_Type := external ("VEKTOR_BUILD", "release");
 
    type Os_Type is ("linux", "windows");
    Os : Os_Type := external ("VEKTOR_OS", "linux");
 
-   Common_Dirs := ("src", "src/lang", "src/lang/vm", "src/lang/vm/core", "src/lang/vm/ir", "src/lang/vm/ir/text", "src/lang/vm/ir/text/parse_ops", "src/lang/vm/runtime", "src/lang/vm/runtime/allocator", "src/lang/vm/runtime/machine", "src/lang/vm/runtime/machine/api", "src/lang/vm/runtime/machine/builtins", "src/lang/vm/runtime/machine/exec", "src/lang/vm/runtime/machine/heap", "src/lang/vm/runtime/machine/process", "src/lang/vm/runtime/machine/values", "backend");
+   Common_Dirs := ("src", "src/lang", "src/lang/vm", "src/lang/vm/core", "src/lang/vm/ir", "src/lang/vm/ir/text", "src/lang/vm/ir/text/parse_ops", "src/lang/vm/runtime/allocator", "src/lang/vm/runtime/code", "src/lang/vm/runtime/jit", "src/lang/vm/runtime/machine", "src/lang/vm/runtime/machine/api", "src/lang/vm/runtime/machine/builtins", "src/lang/vm/runtime/machine/heap", "src/lang/vm/runtime/machine/process", "src/lang/vm/runtime/machine/scheduler", "src/lang/vm/runtime/machine/values", "src/lang/vm/runtime/platform", "backend", "backend/native", "backend/jit/tiered", "backend/jit/alt", "backend/jit/lazy", "backend/jit/method", "backend/jit/normal", "backend/jit/pre", "backend/jit/osr", "backend/jit/template");
 
    case Os is
       when "linux" =>
@@ -13,6 +15,11 @@ project Vektor is
       when "windows" =>
          for Source_Dirs use Common_Dirs & ("src/lang/vm/runtime/platform/windows");
    end case;
+   --  sched.c is the Windows fiber prototype; test_jit_template.c has its own main.
+   for Excluded_Source_Files use ("sched.c", "test_jit_tiered.c", "test_jit_store.c",
+      "test_jit_lazy.c", "test_jit_lazy_threads.c", "test_jit_method.c", "test_jit_normal.c",
+      "test_jit_normal_threads.c", "test_jit_pre.c", "test_jit_pre_threads.c", "test_jit_osr.c",
+      "test_jit_template.c", "test_jit_fuzz.c");
    for Object_Dir use "obj";
    for Main use ("native_gen.adb", "vm_main.adb");
 
@@ -20,8 +27,10 @@ project Vektor is
       case Build_Mode is
          when "debug" =>
             for Default_Switches ("Ada") use ("-gnat2022", "-g", "-O1", "-gnata", "-gnato", "-gnatwa", "-gnatVa");
+            for Default_Switches ("C") use ("-std=c11", "-g", "-O0", "-Wall");
          when "release" =>
             for Default_Switches ("Ada") use ("-gnat2022", "-O3", "-gnatp", "-gnatn");
+            for Default_Switches ("C") use ("-std=c11", "-O2", "-Wall");
       end case;
    end Compiler;
    package Builder is
@@ -38,3 +47,5 @@ project Vektor is
       end case;
    end Linker;
 end Vektor;
+
+

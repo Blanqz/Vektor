@@ -37,7 +37,14 @@ begin
                                           NParts : Natural := 0;
                                           Start : Natural := Rest'First;
                                           Tmp : Natural;
+                                          Commas : Natural := 0;
                                        begin
+                                          for K in Rest'Range loop
+                                             if Rest (K) = ',' then Commas := Commas + 1; end if;
+                                          end loop;
+                                          if Commas > 3 then
+                                             raise Parse_Error with "receive takes at most four operands: " & Rest;
+                                          end if;
                                           for K in Rest'Range loop
                                              if Rest (K) = ',' then
                                                 NParts := NParts + 1;
@@ -62,8 +69,10 @@ begin
                                                 else
                                                    begin
                                                       Instr.Recv_Timeout := Natural'Value (PStr);
+                                                      Instr.Has_Recv_Timeout := True;
                                                    exception
-                                                      when others => null;
+                                                      when Constraint_Error =>
+                                                         raise Parse_Error with "receive: operand is neither a register nor a timeout: " & PStr;
                                                    end;
                                                 end if;
                                              end;

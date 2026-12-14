@@ -8,14 +8,14 @@ separate (Lang.VM.Machine)
    begin
       DstP.Deep_Copy_In_Progress := True;
       begin
-         if not Is_Heap_Pointer (W) then
+         if not Is_Heap_Pointer (W) and then not Is_Box (W) then
             DstP.Deep_Copy_In_Progress := False;
             return W;
          end if;
       S := Str_Slot (SrcP, W);
       if S > 0 then
          Slot := Allocator.Alloc_Str (M, DstP);
-         Str_At (DstP, Slot).Chars := Str_At (SrcP, S).Chars;
+         Lang.VM.Text.Assign (Str_At (DstP, Slot).Chars, Lang.VM.Text.Value (Allocator.Text_Of (SrcP, S)));
          Str_At (DstP, Slot).Pinned := Str_At (SrcP, S).Pinned;
          return Str_Ptr (Slot);
       end if;
@@ -28,7 +28,7 @@ separate (Lang.VM.Machine)
          begin
             Slot := Allocator.Alloc_Obj (M, DstP);
             Obj_At (DstP, Slot).Pinned := True;
-            Obj_At (DstP, Slot).Type_Name := SrcObj.Type_Name;
+            Lang.VM.Text.Assign (Obj_At (DstP, Slot).Type_Name, Lang.VM.Text.Value (SrcObj.Type_Name));
             Obj_At (DstP, Slot).Drop := SrcObj.Drop;
             Obj_At (DstP, Slot).Count := Count;
             if Count > 0 then
@@ -70,8 +70,8 @@ separate (Lang.VM.Machine)
                return Box_Ptr (Slot);
             end;
          end if;
-      end;  -- declare box
-      end;  -- inner begin
+      end;
+      end;
       DstP.Deep_Copy_In_Progress := False;
       return W;
    end Deep_Copy;

@@ -4,6 +4,76 @@ separate (Lang.VM.IR)
       Lines : Line_Vectors.Vector;
       NLines : Natural := 0;
       I : Natural := 1;
+
+      procedure Parse_Limits (L : in out Limit_Set; Text : String) is
+         procedure Apply (Item : String) is
+            Eq : Natural := 0;
+         begin
+            for K in Item'Range loop
+               if Item (K) = '=' then
+                  Eq := K;
+                  exit;
+               end if;
+            end loop;
+            if Eq = 0 then
+               raise Parse_Error with "limits: expected key=value, got " & Item;
+            end if;
+            declare
+               Key : constant String := Trim (Item (Item'First .. Eq - 1));
+               Val : constant String := Trim (Item (Eq + 1 .. Item'Last));
+            begin
+               if Key = "deny" then
+                  declare
+                     Start : Natural := Val'First;
+                     procedure Deny_One (Name : String) is
+                     begin
+                        if Name = "spawn" then L.Deny := L.Deny + 1;
+                        elsif Name = "send" then L.Deny := L.Deny + 2;
+                        elsif Name = "receive" then L.Deny := L.Deny + 4;
+                        elsif Name = "ffi.call" then L.Deny := L.Deny + 8;
+                        else raise Parse_Error with "limits: unknown operation to deny: " & Name;
+                        end if;
+                     end Deny_One;
+                  begin
+                     for K in Val'Range loop
+                        if Val (K) = ',' then
+                           Deny_One (Trim (Val (Start .. K - 1)));
+                           Start := K + 1;
+                        end if;
+                     end loop;
+                     Deny_One (Trim (Val (Start .. Val'Last)));
+                  end;
+               else
+                  declare
+                     N : Natural;
+                  begin
+                     N := Natural'Value (Val);
+                     if Key = "reductions" then L.Max_Reductions := N;
+                     elsif Key = "memory" then L.Max_Memory := N;
+                     elsif Key = "mailbox" then L.Max_Mailbox := N;
+                     else raise Parse_Error with "limits: unknown key " & Key;
+                     end if;
+                  exception
+                     when Constraint_Error =>
+                        raise Parse_Error with "limits: bad value for " & Key & ": " & Val;
+                  end;
+               end if;
+            end;
+         end Apply;
+         Start : Natural := Text'First;
+      begin
+         for K in Text'Range loop
+            if Text (K) = ' ' then
+               if K > Start then
+                  Apply (Text (Start .. K - 1));
+               end if;
+               Start := K + 1;
+            end if;
+         end loop;
+         if Start <= Text'Last then
+            Apply (Text (Start .. Text'Last));
+         end if;
+      end Parse_Limits;
    begin
       declare
          Start : Natural := Text'First;
@@ -153,6 +223,9 @@ separate (Lang.VM.IR)
                               I := I + 1;
                               exit;
                            elsif BLine'Length = 0 then
+                              I := I + 1;
+                           elsif BLine'Length >= 7 and then BLine (BLine'First .. BLine'First + 6) = "limits " then
+                              Parse_Limits (F.Limits, BLine (BLine'First + 7 .. BLine'Last));
                               I := I + 1;
                            else
                               declare

@@ -42,6 +42,7 @@ begin
                            end;
                         end if;
                         Obj_At (P, O).Fields (Old_Count + 1) := V;
+                     Note_Field_Store (P, O, V);
                         Obj_At (P, O).Count := Old_Count + 1;
                         if Ins.Has_Dest then
                            Set_Dest (L);
@@ -78,12 +79,13 @@ begin
             if Ins.Args_Count >= 3 then
                declare
                   L : constant TW := Arg (1);
-                  I : constant Integer_64 := Unbox_Small_Int (Arg (2));
+                  I : constant Integer_64 := Unbox_Int (P, Arg (2));
                   V : constant TW := Arg (3);
                   O : constant Natural := Obj_Slot (P, L);
                begin
                   if O > 0 and then I >= 0 and then I < Integer_64 (Obj_At (P, O).Count) then
                      Obj_At (P, O).Fields (Natural (I) + 1) := V;
+                     Note_Field_Store (P, O, V);
                   else
                      raise Constraint_Error with "list index " & Index_Text (I) & " out of range";
                   end if;
@@ -97,7 +99,7 @@ begin
             if Ins.Args_Count >= 2 then
                declare
                   L : constant TW := Arg (1);
-                  I : constant Integer_64 := Unbox_Small_Int (Arg (2));
+                  I : constant Integer_64 := Unbox_Int (P, Arg (2));
                   O : constant Natural := Obj_Slot (P, L);
                begin
                   if O > 0 and then I >= 0 and then I < Integer_64 (Obj_At (P, O).Count) then

@@ -55,7 +55,7 @@ begin
    Close (F);
    M := Parse (To_String (Text));
 
-   if False then -- disabled
+   if False then
    for FI in 1 .. Natural (M.Funcs.Length) loop
       declare
          Fn : Ir_Func renames M.Funcs (FI);
@@ -81,7 +81,7 @@ begin
                               when Op_Call | Op_FfiCall | Op_Call_Indirect | Op_Spawn |
                                    Op_Send | Op_Receive | Op_Safepoint | Op_Label |
                                    Op_Ret | Op_Br | Op_Jmp =>
-                                 null; -- keep side effecting
+                                 null;
                               when others =>
                                  Is_Dead := True;
                            end case;

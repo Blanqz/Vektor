@@ -88,7 +88,7 @@ separate (Lang.VM.IR)
                   if Ins.Recv_Guard > 0 then
                      Result := Result & ", %r" & Trim (Natural'Image (Ins.Recv_Guard));
                   end if;
-                  if Ins.Recv_Timeout > 0 then
+                  if Ins.Has_Recv_Timeout then
                      Result := Result & ", " & Trim (Natural'Image (Ins.Recv_Timeout));
                   end if;
                when Op_Self =>

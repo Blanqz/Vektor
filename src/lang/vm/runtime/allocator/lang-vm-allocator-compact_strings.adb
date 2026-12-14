@@ -21,6 +21,7 @@ separate (Lang.VM.Allocator)
          end if;
       end loop;
       if New_Top = 0 then
+         Free_Index (Map);
          return;
       end if;
       declare
@@ -33,27 +34,14 @@ separate (Lang.VM.Allocator)
             end if;
          end loop;
          if Already_Compact then
+            Free_Index (Map);
             return;
          end if;
       end;
-      for I in 1 .. P.Str_Cap loop
-         if Map (I) > 0 and then Map (I) /= I then
-            Str_At (P, Map (I)).all := Str_At (P, I).all;
-            Str_At (P, I).In_Use := False;
-            Str_At (P, I).Chars := Null_Unbounded_String;
-         end if;
-      end loop;
       for F in 1 .. P.Depth loop
          for I in 0 .. P.Frames (F).Reg_Count - 1 loop
             P.Stack (P.Frames (F).Base + I) := Update_Str_Ref (P.Stack (P.Frames (F).Base + I));
          end loop;
-      end loop;
-      for I in 0 .. P.Mail_Count - 1 loop
-         declare
-            Idx : constant Natural := ((P.Mail_Head + I) mod P.Mail.all'Length) + 1;
-         begin
-            P.Mail (Idx) := Update_Str_Ref (P.Mail (Idx));
-         end;
       end loop;
       for O in 1 .. P.Obj_Cap loop
          if Obj_At (P, O).In_Use and then Obj_At (P, O).Fields /= null then
@@ -63,6 +51,14 @@ separate (Lang.VM.Allocator)
          end if;
       end loop;
       P.Result := Update_Str_Ref (P.Result);
+      for I in 1 .. P.Str_Cap loop
+         if Map (I) > 0 and then Map (I) /= I then
+            Lang.VM.Text.Release (Str_At (P, Map (I)).Chars);
+            Str_At (P, Map (I)).all := Str_At (P, I).all;
+            Str_At (P, I).Chars := Lang.VM.Text.Empty;
+            Str_At (P, I).In_Use := False;
+         end if;
+      end loop;
       P.Str_Free_Top := 0;
       for I in reverse 1 .. P.Str_Cap loop
          if not Str_At (P, I).In_Use then

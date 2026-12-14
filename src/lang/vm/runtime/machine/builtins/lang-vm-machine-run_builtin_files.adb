@@ -38,10 +38,10 @@ begin
                   Ada.Streams.Stream_IO.Close (SF);
                exception
                   when others =>
-                     Put_Line (Standard_Error, "cannot read file: " & Name);
+                     M.Shared.Console.Put_Error_Line ("cannot read file: " & Name);
                end;
                Slot := Allocator.Alloc_Str (M, P);
-               Str_At (P, Slot).Chars := Content;
+               Lang.VM.Text.Assign (Str_At (P, Slot).Chars, To_String (Content));
                Allocator.Promote_To_Large (P, Slot);
                if Ins.Has_Dest then
                   Set_Dest (Str_Ptr (Slot));
@@ -73,7 +73,7 @@ begin
                exception
                   when others =>
                      Ok := False;
-                     Put_Line (Standard_Error, "cannot write file: " & Path);
+                     M.Shared.Console.Put_Error_Line ("cannot write file: " & Path);
                end;
                if Ins.Has_Dest then
                   Set_Dest (Make_Bool (Ok));
@@ -118,12 +118,12 @@ begin
                   Ada.Directories.End_Search (Iter);
                exception
                   when others =>
-                     Put_Line (Standard_Error, "cannot list dir: " & Path);
+                     M.Shared.Console.Put_Error_Line ("cannot list dir: " & Path);
                end;
                declare
                   Slot : constant Natural := Allocator.Alloc_Str (M, P);
                begin
-                  Str_At (P, Slot).Chars := Content;
+                  Lang.VM.Text.Assign (Str_At (P, Slot).Chars, To_String (Content));
                   Allocator.Promote_To_Large (P, Slot);
                   if Ins.Has_Dest then
                      Set_Dest (Str_Ptr (Slot));
@@ -146,7 +146,7 @@ begin
                declare
                   Slot : constant Natural := Allocator.Alloc_Str (M, P);
                begin
-                  Str_At (P, Slot).Chars := Val;
+                  Lang.VM.Text.Assign (Str_At (P, Slot).Chars, To_String (Val));
                   Allocator.Promote_To_Large (P, Slot);
                   if Ins.Has_Dest then
                      Set_Dest (Str_Ptr (Slot));
@@ -159,7 +159,7 @@ begin
                Cwd  : constant String := Ada.Directories.Current_Directory;
                Slot : constant Natural := Allocator.Alloc_Str (M, P);
             begin
-               Str_At (P, Slot).Chars := To_Unbounded_String (Cwd);
+               Lang.VM.Text.Assign (Str_At (P, Slot).Chars, Cwd);
                Allocator.Promote_To_Large (P, Slot);
                if Ins.Has_Dest then
                   Set_Dest (Str_Ptr (Slot));
@@ -226,7 +226,7 @@ begin
                exception
                   when others =>
                      Ok := False;
-                     Put_Line (Standard_Error, "cannot append file: " & Path);
+                     M.Shared.Console.Put_Error_Line ("cannot append file: " & Path);
                end;
                if Ins.Has_Dest then
                   Set_Dest (Make_Bool (Ok));
@@ -262,7 +262,7 @@ begin
                exception
                   when others =>
                      Ok := False;
-                     Put_Line (Standard_Error, "cannot copy file: " & Src);
+                     M.Shared.Console.Put_Error_Line ("cannot copy file: " & Src);
                end;
                if Ins.Has_Dest then
                   Set_Dest (Make_Bool (Ok));
@@ -282,7 +282,7 @@ begin
                exception
                   when others =>
                      Ok := False;
-                     Put_Line (Standard_Error, "cannot move file: " & Src);
+                     M.Shared.Console.Put_Error_Line ("cannot move file: " & Src);
                end;
                if Ins.Has_Dest then
                   Set_Dest (Make_Bool (Ok));

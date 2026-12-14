@@ -16,10 +16,11 @@ begin
       case Ins.Builtin is
          when VC.Bi_Read_Line =>
             declare
-               Line : String := Get_Line;
+               Buf  : Unbounded_String;
                Slot : constant Natural := Allocator.Alloc_Str (M, P);
             begin
-               Str_At (P, Slot).Chars := To_Unbounded_String (Line);
+               M.Shared.Console.Read_Line (Buf);
+               Lang.VM.Text.Assign (Str_At (P, Slot).Chars, To_String (Buf));
                if Ins.Has_Dest then
                   Set_Dest (Str_Ptr (Slot));
                end if;
@@ -27,10 +28,11 @@ begin
 
          when VC.Bi_Read_Int =>
             declare
-               Line : constant String := Get_Line;
-               Val  : Integer_64;
+               Buf : Unbounded_String;
+               Val : Integer_64;
             begin
-               Val := Integer_64'Value (Ada.Strings.Fixed.Trim (Line, Ada.Strings.Both));
+               M.Shared.Console.Read_Line (Buf);
+               Val := Integer_64'Value (Ada.Strings.Fixed.Trim (To_String (Buf), Ada.Strings.Both));
                if Ins.Has_Dest then
                   Set_Dest (Make_Small_Int (Val));
                end if;
@@ -49,11 +51,9 @@ begin
                     (if Is_Heap_Pointer (V) then To_String (Chars_Of (P, V))
                      elsif V = Make_None then "none"
                      elsif V = Make_None then "none"
-                     else Integer'Image (Integer (Unbox_Small_Int (V))));
+                     else Integer_64'Image (Unbox_Int (P, V)));
                begin
-                  Flush (Standard_Output);
-                  Put_Line (Standard_Error, Msg);
-                  Flush (Standard_Error);
+                  M.Shared.Console.Put_Error_Line (Msg);
                end;
             end if;
             if Ins.Has_Dest then

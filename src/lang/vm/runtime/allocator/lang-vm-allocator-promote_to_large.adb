@@ -6,7 +6,7 @@ separate (Lang.VM.Allocator)
       if Str_At (P, Slot).Large then
          return;
       end if;
-      L := Ada.Strings.Unbounded.Length (Str_At (P, Slot).Chars);
+      L := Lang.VM.Text.Length (Text_Of (P, Slot));
       if L < Large_Buffer_Threshold then
          return;
       end if;
@@ -17,5 +17,5 @@ separate (Lang.VM.Allocator)
       P.Large_Buffers (Buf_Id).Data := Str_At (P, Slot).Chars;
       Str_At (P, Slot).Large := True;
       Str_At (P, Slot).Buf_Id := Buf_Id;
-      Str_At (P, Slot).Chars := To_Unbounded_String ("");
+      Str_At (P, Slot).Chars := Lang.VM.Text.Empty;
    end Promote_To_Large;

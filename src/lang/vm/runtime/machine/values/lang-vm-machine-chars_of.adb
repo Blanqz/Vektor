@@ -4,9 +4,9 @@ separate (Lang.VM.Machine)
    begin
       if S > 0 then
          if Str_At (P, S).Large and then Str_At (P, S).Buf_Id > 0 then
-            return P.Large_Buffers (Str_At (P, S).Buf_Id).Data;
+            return To_Unbounded_String (Lang.VM.Text.Value (P.Large_Buffers (Str_At (P, S).Buf_Id).Data));
          end if;
-         return Str_At (P, S).Chars;
+         return To_Unbounded_String (Lang.VM.Text.Value (Text_Of (P, S)));
       end if;
       return Null_Unbounded_String;
    end Chars_Of;

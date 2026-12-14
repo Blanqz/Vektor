@@ -5,7 +5,7 @@ separate (Lang.VM.Machine)
          raise Constraint_Error with "modulus by zero";
       end if;
       if B = -1 then
-         return 0;   --  avoids the idiv trap on First rem -1
+         return 0;
       end if;
       return A rem B;
    end Checked_Rem;

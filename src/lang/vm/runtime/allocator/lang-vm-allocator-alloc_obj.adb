@@ -3,24 +3,25 @@ separate (Lang.VM.Allocator)
       S : Natural;
    begin
       if P.Obj_Free_Top = 0 then
-         Collect (M);
-      end if;
-      if P.Obj_Free_Top = 0 then
          Grow_Obj (P);
+         P.GC_Pending := True;
+      end if;
+      if P.Obj_Free_Top * 8 < P.Obj_Cap then
+         P.GC_Pending := True;
       end if;
       S := P.Obj_Free (P.Obj_Free_Top);
       P.Obj_Free_Top := P.Obj_Free_Top - 1;
-      Obj_At (P, S).Type_Name := To_Unbounded_String ("");
+      Lang.VM.Text.Release (Obj_At (P, S).Type_Name);
       Obj_At (P, S).Drop := 0;
       Obj_At (P, S).Count := 0;
       Obj_At (P, S).Fields := null;
       Obj_At (P, S).In_Use := True;
-      Obj_At (P, S).Marked := False;
       Obj_At (P, S).Pinned := False;
-      Obj_At (P, S).Gen := M.GC_Generation;
-      M.Allocations_Since_GC := M.Allocations_Since_GC + 1;
-      if M.GC_Stress_Interval > 0 and then M.Allocations_Since_GC >= M.GC_Stress_Interval then
-         Collect (M);
+      Obj_At (P, S).Remembered := False;
+      Obj_At (P, S).Gen := P.GC_Generation;
+      P.Allocs_Since_GC := P.Allocs_Since_GC + 1;
+      if M.GC_Stress_Interval > 0 and then P.Allocs_Since_GC >= M.GC_Stress_Interval then
+         P.GC_Pending := True;
       end if;
       return S;
    end Alloc_Obj;

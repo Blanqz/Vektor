@@ -1,7 +1,7 @@
 with Interfaces;
-use Interfaces;
 
-package body Lang.VM.Box_Header is
+
+use Interfaces;package body Lang.VM.Box_Header is
 
    Kind_Mask : constant Unsigned_64 := 1;
    Mark_Mask : constant Unsigned_64 := 16#2#;
