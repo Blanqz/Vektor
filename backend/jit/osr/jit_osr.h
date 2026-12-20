@@ -5,6 +5,7 @@
 
 #include <stddef.h>
 #include <stdint.h>
+#include "../tiered/jit_store.h"
 
 #define jit_init osr_jit_init
 #define jit_compile osr_jit_compile
@@ -94,6 +95,7 @@ typedef struct {
     uint8_t        *mem;
     size_t          mem_size;
     JitEntry        entry;
+    JitStoreSlot   *store;
 } JitFunc;
 
 void jit_init(JitFunc *f, const JitInstr *code, size_t count);

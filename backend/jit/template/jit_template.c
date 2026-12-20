@@ -3,6 +3,36 @@
 #include <stdlib.h>
 #include <string.h>
 
+#if defined(_WIN32)
+#include <windows.h>
+#endif
+
+typedef struct {
+    void *code;
+    size_t size;
+} JitStoreCodeTemplate;
+
+static int template_store_run(void *handle, uint64_t *regs, uint64_t *out, int64_t *ctx)
+{
+    JitStoreCodeTemplate *c = handle;
+    JitEntry entry = (JitEntry)(void *)c->code;
+    JitCtx jctx = {ctx[0], ctx[1], ctx[2], NULL, NULL, NULL, NULL};
+    return entry(regs, out, &jctx);
+}
+
+static void template_store_release(void *handle)
+{
+    JitStoreCodeTemplate *c = handle;
+    if (c->code) {
+#ifdef _WIN32
+        VirtualFree(c->code, 0, MEM_RELEASE);
+#else
+        munmap(c->code, c->size);
+#endif
+    }
+    free(c);
+}
+
 #if defined(__x86_64__) && (defined(__linux__) || defined(_WIN32))
 #  define JIT_SUPPORTED 1
 #  ifdef _WIN32
@@ -790,6 +820,14 @@ int jit_compile(JitFunc *f)
         rc = install(f, b.data, b.len);
     }
     free(b.data);
+    if (rc == 0 && f->store) {
+        JitStoreCodeTemplate *wc = malloc(sizeof *wc);
+        if (wc) {
+            wc->code = f->mem;
+            wc->size = f->mem_size;
+            jitstore_add_version(f->store, wc, 1, 0, 0, 0, 0, f->mem_size, 0, 0);
+        }
+    }
     return rc;
 #else
     (void)f;
@@ -803,7 +841,8 @@ int jit_run(JitFunc *f, uint64_t *regs, uint64_t *out, JitCtx *ctx)
         out[0] = (uint64_t)ctx->start;
         return JIT_DEOPT;
     }
-    return f->entry(regs, out, ctx);
+    int64_t ctx_arr[3] = {ctx->reductions, ctx->gc_pending, ctx->start};
+    return jitstore_run(f->store, 0, regs, out, ctx_arr);
 }
 
 void jit_init(JitFunc *f, const JitInstr *code, size_t count)
@@ -812,14 +851,15 @@ void jit_init(JitFunc *f, const JitInstr *code, size_t count)
     f->code  = code;
     f->count = count;
     f->state = JIT_COLD;
+    f->store = jitstore_slot_new_fn(NULL, template_store_run, template_store_release);
 }
 
 int jit_execute(JitFunc *f, uint64_t *regs, uint64_t *out)
 {
-    if (f->state == JIT_REJECTED) {
+    if (jitstore_state(f->store) == JITSTORE_REJECTED) {
         return JIT_NOT_RUN;
     }
-    if (f->state == JIT_COLD) {
+    if (jitstore_state(f->store) == JITSTORE_COLD) {
         if (f->calls < JIT_THRESHOLD) {
             f->calls++;
         }
@@ -827,10 +867,9 @@ int jit_execute(JitFunc *f, uint64_t *regs, uint64_t *out)
             return JIT_NOT_RUN;
         }
         if (jit_compile(f) != 0) {
-            f->state = JIT_REJECTED;
+            jitstore_reject(f->store);
             return JIT_NOT_RUN;
         }
-        f->state = JIT_COMPILED;
     }
 
     JitCtx ctx = {(int64_t)1 << 61, 0, 0};
@@ -839,13 +878,10 @@ int jit_execute(JitFunc *f, uint64_t *regs, uint64_t *out)
 
 void jit_free(JitFunc *f)
 {
-#if JIT_SUPPORTED
-#ifdef _WIN32
-    if (f->mem) VirtualFree(f->mem, 0, MEM_RELEASE);
-#else
-    if (f->mem) munmap(f->mem, f->mem_size);
-#endif
-#endif
+    if (f->store) {
+        jitstore_slot_free(f->store);
+        f->store = NULL;
+    }
     f->mem   = NULL;
     f->entry = NULL;
     f->state = JIT_COLD;
