@@ -155,7 +155,6 @@ separate (Lang.VM.IR)
                      declare
                         OwnedPos : Natural := 0;
                      begin
-                        -- Find 'owned' keyword
                         for K in RetClean'First .. RetClean'Last - 5 loop
                            if RetClean (K .. K + 5) = "owned " then
                               OwnedPos := K;
@@ -166,7 +165,6 @@ separate (Lang.VM.IR)
                            OwnedVal := Natural'Value (Trim (RetClean (OwnedPos + 6 .. RetClean'Last)));
                            RetClean := Trim (RetClean (RetClean'First .. OwnedPos - 1));
                         end if;
-                        -- Find flags keyword
                         declare
                            FlagsPos : Natural := 0;
                         begin

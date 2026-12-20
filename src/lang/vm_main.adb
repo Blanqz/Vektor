@@ -7,6 +7,8 @@ with Lang.VM.IR; use Lang.VM.IR;
 with Lang.VM.Machine; use Lang.VM.Machine;
 with Lang.VM.Text;
 with Lang.VM.Allocator;
+with Lang.VM.Vertumnus;
+with Lang.VM.Vertumnus.Policy;
 with Lang.VM.Tagged_Word; use Lang.VM.Tagged_Word;
 with Lang.VM.Scheduler;
 
@@ -23,9 +25,16 @@ procedure VM_Main is
    Gc_Report : Boolean := False;
    Mark_Workers : Positive := 1;
    Mark_Min_Live : Natural := 16384;
-   Jit_Stats : Boolean := False;
-   Jit_Deopts : Boolean := False;
-   Seed : Natural := 0;
+    Jit_Stats : Boolean := False;
+     Jit_Deopts : Boolean := False;
+     Vertumnus : Boolean := False;
+     Vertumnus_Profile : Unbounded_String := To_Unbounded_String ("balanced");
+     Vertumnus_Pin     : Integer := -1;
+     Vertumnus_Suspend : Boolean := False;
+     Vertumnus_Log     : Unbounded_String := To_Unbounded_String ("");
+     Vertumnus_Qual    : Unbounded_String := To_Unbounded_String ("");
+     Vertumnus_Fault   : Unbounded_String := To_Unbounded_String ("");
+    Seed : Natural := 0;
    Sched_Name : Unbounded_String := To_Unbounded_String ("rotation");
    Initial_Memory : Natural := 2;
    Max_Memory : Natural := 0;
@@ -39,7 +48,6 @@ procedure VM_Main is
       Open (PF, In_File, Path);
       while not End_Of_File (PF) loop
          declare
-            --  Whole lines, as for the IR (phase 7.3).
             L : constant String := Ada.Strings.Fixed.Trim (Get_Line (PF), Ada.Strings.Both);
             Eq : Natural := 0;
          begin
@@ -59,10 +67,9 @@ procedure VM_Main is
                      elsif Key = "source_root" or Key = "source_roots" or Key = "source" then
                         if Length (Source_Roots) > 0 then
                            Source_Roots := Source_Roots & To_Unbounded_String (",");
-                        end if;
-                        Source_Roots := Source_Roots & To_Unbounded_String (Val);
-                     end if;
-                  end;
+                end if;
+             end if;
+          end;
                end if;
             end if;
          end;
@@ -108,7 +115,48 @@ begin
          elsif Arg = "--jit-deopts" then
             Jit_Deopts := True;
             I := I + 1;
-         elsif Arg = "--stats" then
+           elsif Arg = "--vertumnus" then
+              Vertumnus := True;
+              I := I + 1;
+           elsif Arg = "--vertumnus-profile" then
+              if I = Ada.Command_Line.Argument_Count then
+                 Put_Line ("usage: vm [--vertumnus-profile throughput|latency|footprint|balanced|constrained] <file.ir>");
+                 return;
+              end if;
+              Vertumnus_Profile := To_Unbounded_String (Ada.Command_Line.Argument (I + 1));
+              I := I + 2;
+           elsif Arg = "--vertumnus-pin" then
+              if I = Ada.Command_Line.Argument_Count then
+                 Put_Line ("usage: vm [--vertumnus-pin ID] <file.ir>");
+                 return;
+              end if;
+              Vertumnus_Pin := Integer'Value (Ada.Command_Line.Argument (I + 1));
+              I := I + 2;
+           elsif Arg = "--vertumnus-suspend" then
+              Vertumnus_Suspend := True;
+              I := I + 1;
+           elsif Arg = "--vertumnus-log" then
+              if I = Ada.Command_Line.Argument_Count then
+                 Put_Line ("usage: vm [--vertumnus-log FILE] <file.ir>");
+                 return;
+              end if;
+              Vertumnus_Log := To_Unbounded_String (Ada.Command_Line.Argument (I + 1));
+              I := I + 2;
+           elsif Arg = "--vertumnus-qualified" then
+              if I = Ada.Command_Line.Argument_Count then
+                 Put_Line ("usage: vm [--vertumnus-qualified FILE] <file.ir>");
+                 return;
+              end if;
+              Vertumnus_Qual := To_Unbounded_String (Ada.Command_Line.Argument (I + 1));
+              I := I + 2;
+           elsif Arg = "--vertumnus-fault" then
+              if I = Ada.Command_Line.Argument_Count then
+                 Put_Line ("usage: vm [--vertumnus-fault reversal] <file.ir>");
+                 return;
+              end if;
+              Vertumnus_Fault := To_Unbounded_String (Ada.Command_Line.Argument (I + 1));
+              I := I + 2;
+           elsif Arg = "--stats" then
             Stats := True;
             I := I + 1;
          elsif Arg = "--serial-workers" then
@@ -181,8 +229,6 @@ begin
 
    Open (F, In_File, To_String (Input_Path));
    while not End_Of_File (F) loop
-      --  Read whole lines, however long. A fixed buffer used to split a long
-      --  line and parse its tail as a new instruction (phase 7.3).
       Text := Text & To_Unbounded_String (Get_Line (F)) & To_Unbounded_String ((1 => ASCII.LF));
    end loop;
    Close (F);
@@ -209,16 +255,70 @@ begin
       Mach.Mark_Workers := Mark_Workers;
       Mach.Mark_Min_Live := Mark_Min_Live;
       Mach.Jit_Stats := Jit_Stats;
-      Mach.Jit_Deopts := Jit_Deopts;
-      Mach.Modu := M;
+       Mach.Jit_Deopts := Jit_Deopts;
+       Mach.Vertumnus_Enabled := Vertumnus or else Vertumnus_Pin >= 0;
+       if Vertumnus_Pin >= 0 then
+          if Vertumnus_Pin > Lang.VM.Vertumnus.Policy.Size - 1 then
+             Put_Line (Standard_Error, "vertumnus: no policy " & Integer'Image (Vertumnus_Pin));
+             Ada.Command_Line.Set_Exit_Status (Ada.Command_Line.Failure);
+             return;
+          end if;
+          -- A pinned policy is the run's initial policy; no adaptation runs.
+          Mach.Params := Lang.VM.Vertumnus.Policy.Table (Vertumnus_Pin);
+          Lang.VM.Vertumnus.Pin (Vertumnus_Pin);
+       end if;
+       if Vertumnus then
+          declare
+             Profile_Val : Lang.VM.Vertumnus.Profile_Kind := Lang.VM.Vertumnus.Prof_Balanced;
+          begin
+             if To_String (Vertumnus_Profile) = "throughput" then
+                Profile_Val := Lang.VM.Vertumnus.Prof_Throughput;
+             elsif To_String (Vertumnus_Profile) = "latency" then
+                Profile_Val := Lang.VM.Vertumnus.Prof_Latency;
+             elsif To_String (Vertumnus_Profile) = "footprint" then
+                Profile_Val := Lang.VM.Vertumnus.Prof_Footprint;
+             elsif To_String (Vertumnus_Profile) = "constrained" then
+                Profile_Val := Lang.VM.Vertumnus.Prof_Constrained;
+             else
+                Profile_Val := Lang.VM.Vertumnus.Prof_Balanced;
+             end if;
+             Lang.VM.Vertumnus.Configure_Profile (Profile_Val);
+          end;
+          Lang.VM.Vertumnus.Enable_Adaptation;
+       end if;
+       if Vertumnus_Suspend then
+          Lang.VM.Vertumnus.Suspend_Adaptation;
+       end if;
+       if Length (Vertumnus_Log) > 0 then
+          Lang.VM.Vertumnus.Set_Log (To_String (Vertumnus_Log));
+       end if;
+       if Length (Vertumnus_Qual) > 0 then
+          Lang.VM.Vertumnus.Load_Qualification (To_String (Vertumnus_Qual));
+       end if;
+       if Length (Vertumnus_Fault) > 0 then
+          Lang.VM.Vertumnus.Inject_Fault (To_String (Vertumnus_Fault));
+       end if;
+       Mach.Modu := M;
       Run (Mach, "main", Thread_Count);
       if Mach.Shared.Registry.Violations > 0 then
-         --  A limit ended a process (phase 8): reported already; the run is a failure.
+         -- A limit ended a process (phase 8): reported already; the run is a failure.
          Ada.Command_Line.Set_Exit_Status (Ada.Command_Line.Failure);
          return;
       end if;
+      declare
+         Heap_Violations : Natural := 0;
+      begin
+         -- Oracle violations (verify mode) are failures, not warnings.
+         for W in Worker_Index loop
+            Heap_Violations := Heap_Violations + Mach.Shared.Gc_Stats (W).Violations;
+         end loop;
+         if Heap_Violations > 0 then
+            Ada.Command_Line.Set_Exit_Status (Ada.Command_Line.Failure);
+         end if;
+      end;
       R := Last_Result (Mach);
-      if Stats then
+       Lang.VM.Vertumnus.Report (Mach);
+       if Stats then
          Put_Line (Standard_Error, "stats: processes=" & Natural'Image (Mach.Shared.Registry.Count)
                    & " migrations=" & Natural'Image (Mach.Shared.Registry.Migrations));
       end if;

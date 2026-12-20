@@ -5,5 +5,6 @@ separate (Lang.VM.Machine)
    begin
       Box_At (P, Slot).Header := Lang.VM.Box_Header.Make (Lang.VM.Box_Header.Kind_Float64);
       Box_At (P, Slot).Value := Cast (Value);
+      Lang.VM.Allocator.Check_Concurrent_Yield (M, P);
       return Box_Ptr (Slot);
    end Make_Float;

@@ -34,17 +34,17 @@ package body Lang.VM.Machine is
 
    use Lang.VM.Tagged_Word;
 
-   --  Reference point for Clock.monotonic_ms, taken when the VM is elaborated.
+   -- Reference point for Clock.monotonic_ms, taken when the VM is elaborated.
    Mono_Epoch : constant Ada.Real_Time.Time := Ada.Real_Time.Clock;
 
    function Index_Text (I : Integer_64) return String is
      (Ada.Strings.Fixed.Trim (Integer_64'Image (I), Ada.Strings.Left));
 
-   --  Ends the whole program the way the language's process throw does: exit status 1.
+   -- Ends the whole program the way the language's process throw does: exit status 1.
    procedure C_Exit (Code : Interfaces.C.int);
    pragma Import (C, C_Exit, "exit");
 
-   --  UTF-8 bytes of one Unicode code point; empty when the value is not a code point.
+   -- UTF-8 bytes of one Unicode code point; empty when the value is not a code point.
    function Utf8_Of (CP : Integer_64) return String is separate;
 
    use type VC.Builtin_Id;
@@ -229,15 +229,16 @@ package body Lang.VM.Machine is
                      when Op_Const_Float =>
                         S (Base + Ins.Dest) := Make_Float (M, P, Ins.Imm_Float);
 
-                     when Op_Const_Str =>
-                        declare
-                           Slot : constant Natural := Alloc_Str (M, P);
-                        begin
-                           Str_At (P, Slot).Chars := M.Prog.Strings (Ins.Str);
-                           Str_At (P, Slot).Pinned := True;
-                           Promote_To_Large (P, Slot);
-                           S (Base + Ins.Dest) := Str_Ptr (Slot);
-                        end;
+                      when Op_Const_Str =>
+                         declare
+                            Slot : constant Natural := Alloc_Str (M, P);
+                         begin
+                            Str_At (P, Slot).Chars := M.Prog.Strings (Ins.Str);
+                            Str_At (P, Slot).Pinned := True;
+                            Promote_To_Large (P, Slot);
+                            S (Base + Ins.Dest) := Str_Ptr (Slot);
+                         end;
+                         Lang.VM.Allocator.Check_Concurrent_Yield (M, P);
 
                      when Op_Move =>
                         S (Base + Ins.Dest) := S (Base + Ins.Src1);
@@ -254,9 +255,10 @@ package body Lang.VM.Machine is
                            for A in 1 .. Ins.Args_Count loop
                               F (A + 1) := P.Stack (Base + M.Prog.Args (Ins.Args_First + A - 1));
                            end loop;
-                           Obj_At (P, Slot).Fields := F;
-                           S (Base + Ins.Dest) := Obj_Ptr (Slot);
-                        end;
+                            Obj_At (P, Slot).Fields := F;
+                            S (Base + Ins.Dest) := Obj_Ptr (Slot);
+                         end;
+                         Lang.VM.Allocator.Check_Concurrent_Yield (M, P);
 
                      when Op_Add_Int =>
                         S (Base + Ins.Dest) := Make_Int (M, P,
@@ -310,9 +312,9 @@ package body Lang.VM.Machine is
                                        Unbox_Int (P, S (Base + Ins.Src2))));
 
                      when Op_Icmp =>
-                        --  Integers (small or boxed) compare by value. Anything
-                        --  else (none, bool, pointers) compares by raw word, so
-                        --  none == none holds and none never equals an integer.
+                        -- Integers (small or boxed) compare by value. Anything
+                        -- else (none, bool, pointers) compares by raw word, so
+                        -- none == none holds and none never equals an integer.
                         declare
                            WA : constant TW := S (Base + Ins.Src1);
                            WB : constant TW := S (Base + Ins.Src2);
@@ -563,11 +565,12 @@ package body Lang.VM.Machine is
                               F (I) := S (Base + M.Prog.Args (Ins.Args_First + I - 1));
                            end loop;
                            Obj_At (P, Slot).Fields := F;
-                           Obj_At (P, Slot).Count := N;
-                           Obj_At (P, Slot).Drop := M.Prog.Drops (Ins.Str);
-                           Obj_At (P, Slot).Type_Name := M.Prog.Strings (Ins.Str);
-                           S (Base + Ins.Dest) := Obj_Ptr (Slot);
-                        end;
+                            Obj_At (P, Slot).Count := N;
+                            Obj_At (P, Slot).Drop := M.Prog.Drops (Ins.Str);
+                            Obj_At (P, Slot).Type_Name := M.Prog.Strings (Ins.Str);
+                            S (Base + Ins.Dest) := Obj_Ptr (Slot);
+                         end;
+                         Lang.VM.Allocator.Check_Concurrent_Yield (M, P);
 
                      when Op_FieldGet =>
                         declare
@@ -578,29 +581,33 @@ package body Lang.VM.Machine is
                            end if;
                         end;
 
-                     when Op_FieldSet =>
-                        declare
-                           O : constant Natural := Obj_Slot (P, S (Base + Ins.Src1));
-                        begin
-                           if O > 0 and then Ins.Field_Index < Obj_At (P, O).Count then
-                              Obj_At (P, O).Fields (Ins.Field_Index + 1) := S (Base + Ins.Src2);
-                           end if;
-                        end;
+                       when Op_FieldSet =>
+                          declare
+                             O : constant Natural := Obj_Slot (P, S (Base + Ins.Src1));
+                          begin
+                             if O > 0 and then Ins.Field_Index < Obj_At (P, O).Count then
+                                if M.Vertumnus_Enabled or else M.Shared.Policy.Current.Satb_Barrier then
+                                   Lang.VM.Allocator.Write_Barrier (P, O, Ins.Field_Index + 1, Obj_At (P, O).Fields (Ins.Field_Index + 1));
+                                end if;
+                                Obj_At (P, O).Fields (Ins.Field_Index + 1) := S (Base + Ins.Src2);
+                             end if;
+                          end;
 
-                     when Op_RefNew =>
-                        declare
-                           Slot : constant Natural := Alloc_Obj (M, P);
-                           F    : constant Value_Array_Access := new Value_Array (1 .. 1);
-                        begin
-                           if Ins.Has_Src1 then
-                              F (1) := S (Base + Ins.Src1);
-                           else
-                              F (1) := Zero;
-                           end if;
-                           Obj_At (P, Slot).Fields := F;
-                           Obj_At (P, Slot).Count := 1;
-                           S (Base + Ins.Dest) := Obj_Ptr (Slot);
-                        end;
+                      when Op_RefNew =>
+                         declare
+                            Slot : constant Natural := Alloc_Obj (M, P);
+                            F    : constant Value_Array_Access := new Value_Array (1 .. 1);
+                         begin
+                            if Ins.Has_Src1 then
+                               F (1) := S (Base + Ins.Src1);
+                            else
+                               F (1) := Zero;
+                            end if;
+                            Obj_At (P, Slot).Fields := F;
+                            Obj_At (P, Slot).Count := 1;
+                            S (Base + Ins.Dest) := Obj_Ptr (Slot);
+                         end;
+                         Lang.VM.Allocator.Check_Concurrent_Yield (M, P);
 
                      when Op_RefGet =>
                         declare
@@ -611,26 +618,30 @@ package body Lang.VM.Machine is
                            end if;
                         end;
 
-                     when Op_RefSet =>
-                        declare
-                           O : constant Natural := Obj_Slot (P, S (Base + Ins.Src1));
-                        begin
-                           if O > 0 and then Obj_At (P, O).Count >= 1 then
-                              Obj_At (P, O).Fields (1) := S (Base + Ins.Src2);
-                           end if;
-                        end;
+                      when Op_RefSet =>
+                         declare
+                            O : constant Natural := Obj_Slot (P, S (Base + Ins.Src1));
+                         begin
+                            if O > 0 and then Obj_At (P, O).Count >= 1 then
+                               if M.Vertumnus_Enabled or else M.Shared.Policy.Current.Satb_Barrier then
+                                  Lang.VM.Allocator.Write_Barrier (P, O, 1, Obj_At (P, O).Fields (1));
+                               end if;
+                               Obj_At (P, O).Fields (1) := S (Base + Ins.Src2);
+                            end if;
+                         end;
 
-                     when Op_DynNew =>
-                        declare
-                           Slot : constant Natural := Alloc_Obj (M, P);
-                           F    : constant Value_Array_Access := new Value_Array (1 .. 2);
-                        begin
-                           F (1) := S (Base + Ins.Src1);
-                           F (2) := S (Base + Ins.Src2);
-                           Obj_At (P, Slot).Fields := F;
-                           Obj_At (P, Slot).Count := 2;
-                           S (Base + Ins.Dest) := Obj_Ptr (Slot);
-                        end;
+                      when Op_DynNew =>
+                         declare
+                            Slot : constant Natural := Alloc_Obj (M, P);
+                            F    : constant Value_Array_Access := new Value_Array (1 .. 2);
+                         begin
+                            F (1) := S (Base + Ins.Src1);
+                            F (2) := S (Base + Ins.Src2);
+                            Obj_At (P, Slot).Fields := F;
+                            Obj_At (P, Slot).Count := 2;
+                            S (Base + Ins.Dest) := Obj_Ptr (Slot);
+                         end;
+                         Lang.VM.Allocator.Check_Concurrent_Yield (M, P);
 
                      when Op_DynCall =>
                         declare
@@ -833,21 +844,67 @@ package body Lang.VM.Machine is
                            end if;
                         end;
 
-                     when Op_VTableNew =>
-                        declare
-                           Slot    : Natural := Alloc_VT (M, P);
-                           Methods : constant VC.Natural_Array_Access :=
-                             new VC.Natural_Array (1 .. Ins.Args_Count);
-                        begin
-                           for I in 1 .. Ins.Args_Count loop
-                              Methods (I) := M.Prog.Args (Ins.Args_First + I - 1);
-                           end loop;
-                           VT_At (P, Slot).Methods := Methods;
-                           S (Base + Ins.Dest) := Make_Small_Int (Integer_64 (Slot));
-                        end;
+                      when Op_VTableNew =>
+                         declare
+                            Slot    : Natural := Alloc_VT (M, P);
+                            Methods : constant VC.Natural_Array_Access :=
+                              new VC.Natural_Array (1 .. Ins.Args_Count);
+                         begin
+                            for I in 1 .. Ins.Args_Count loop
+                               Methods (I) := M.Prog.Args (Ins.Args_First + I - 1);
+                            end loop;
+                            VT_At (P, Slot).Methods := Methods;
+                            S (Base + Ins.Dest) := Make_Small_Int (Integer_64 (Slot));
+                         end;
+                         Lang.VM.Allocator.Check_Concurrent_Yield (M, P);
+                      when Op_Alloc_Native =>
+                         declare
+                            Size  : constant Natural := Natural (Ins.Imm_Int);
+                            Addr  : constant Interfaces.Unsigned_64 := Lang.VM.Allocator.Alloc_Native (M, P, Size);
+                            Slot  : constant Natural := Allocator.Alloc_Box (M, P);
+                         begin
+                            Box_At (P, Slot).Header := Lang.VM.Box_Header.Make (Lang.VM.Box_Header.Kind_NativePtr);
+                            Box_At (P, Slot).Value := Addr;
+                            S (Base + Ins.Dest) := Box_Ptr (Slot);
+                         end;
+                         Lang.VM.Allocator.Check_Concurrent_Yield (M, P);
 
-                     when others =>
-                        null;
+                      when Op_Free_Native =>
+                         declare
+                            Ptr : constant Natural := Obj_Slot (P, S (Base + Ins.Src1));
+                         begin
+                            if Ptr > 0 and then Box_At (P, Ptr).In_Use then
+                               declare
+                                  Addr : constant Interfaces.Unsigned_64 := Interfaces.Unsigned_64 (Box_At (P, Ptr).Value);
+                               begin
+                                  Lang.VM.Allocator.Free_Native (P, Addr);
+                               end;
+                            end if;
+                         end;
+
+                      when Op_Native_Load =>
+                         declare
+                            Ptr    : constant Natural := Obj_Slot (P, S (Base + Ins.Src1));
+                            Addr   : constant Interfaces.Unsigned_64 := Interfaces.Unsigned_64 (Box_At (P, Ptr).Value);
+                            Offset : constant Natural := Natural (Ins.Imm_Int);
+                            Value  : constant Interfaces.Integer_64 := Lang.VM.Allocator.Native_Load (P, Addr, Offset);
+                         begin
+                            S (Base + Ins.Dest) := Make_Int (M, P, Value);
+                         end;
+                         Lang.VM.Allocator.Check_Concurrent_Yield (M, P);
+
+                      when Op_Native_Store =>
+                         declare
+                            Ptr    : constant Natural := Obj_Slot (P, S (Base + Ins.Src1));
+                            Addr   : constant Interfaces.Unsigned_64 := Interfaces.Unsigned_64 (Box_At (P, Ptr).Value);
+                            Offset : constant Natural := Natural (Ins.Imm_Int);
+                            Value  : constant Interfaces.Integer_64 := Unbox_Int (P, S (Base + Ins.Src2));
+                         begin
+                            Lang.VM.Allocator.Native_Store (P, Addr, Offset, Value);
+                         end;
+
+                      when others =>
+                         null;
                   end case;
                   if P.Depth > 0 then
                      P.Frames (P.Depth).Pc := Pc;

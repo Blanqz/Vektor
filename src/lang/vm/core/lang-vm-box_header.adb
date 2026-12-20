@@ -3,26 +3,27 @@ with Interfaces;
 
 use Interfaces;package body Lang.VM.Box_Header is
 
-   Kind_Mask : constant Unsigned_64 := 1;
-   Mark_Mask : constant Unsigned_64 := 16#2#;
+   Kind_Mask : constant Unsigned_64 := 3;
+   Mark_Mask : constant Unsigned_64 := 16#4#;
 
    function Make (Kind : Box_Kind) return Box_Header is
-   begin
-      if Kind = Kind_Int64 then
-         return Box_Header (0);
-      else
-         return Box_Header (1);
-      end if;
-   end Make;
+    begin
+       return Box_Header (Interfaces.Unsigned_64 (Box_Kind'Pos (Kind)));
+    end Make;
 
    function Kind_Of (H : Box_Header) return Box_Kind is
-   begin
-      if (Unsigned_64 (H) and Kind_Mask) = 0 then
-         return Kind_Int64;
-      else
-         return Kind_Float64;
-      end if;
-   end Kind_Of;
+       K : constant Unsigned_64 := Unsigned_64 (H) and Kind_Mask;
+    begin
+       if K = 0 then
+          return Kind_Int64;
+       elsif K = 1 then
+          return Kind_Float64;
+       elsif K = 2 then
+          return Kind_NativePtr;
+       else
+          return Kind_Int64;
+       end if;
+    end Kind_Of;
 
    function Is_Marked (H : Box_Header) return Boolean is
    begin

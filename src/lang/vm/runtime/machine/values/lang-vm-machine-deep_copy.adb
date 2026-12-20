@@ -57,21 +57,22 @@ separate (Lang.VM.Machine)
             Obj_At (DstP, Slot).Pinned := False;
             return Obj_Ptr (Slot);
          end;
-      end if;
-      declare
-         B : constant Natural := Box_Slot (SrcP, W);
-      begin
-         if B > 0 then
-            declare
-               Slot : constant Natural := Allocator.Alloc_Box (M, DstP);
-            begin
-               Box_At (DstP, Slot).Header := Box_At (SrcP, B).Header;
-               Box_At (DstP, Slot).Value := Box_At (SrcP, B).Value;
-               return Box_Ptr (Slot);
-            end;
-         end if;
-      end;
-      end;
+       end if;
+       declare
+          B : constant Natural := Box_Slot (SrcP, W);
+       begin
+          if B > 0 then
+             declare
+                Slot : constant Natural := Allocator.Alloc_Box (M, DstP);
+             begin
+                Box_At (DstP, Slot).Header := Box_At (SrcP, B).Header;
+                Box_At (DstP, Slot).Value := Box_At (SrcP, B).Value;
+                Lang.VM.Allocator.Check_Concurrent_Yield (M, DstP);
+                return Box_Ptr (Slot);
+             end;
+          end if;
+       end;
+       end;
       DstP.Deep_Copy_In_Progress := False;
       return W;
    end Deep_Copy;

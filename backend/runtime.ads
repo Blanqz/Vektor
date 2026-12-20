@@ -48,7 +48,6 @@ package Runtime is
    function Vect_Call_Indirect (Closure : in System.Address) return System.Address;
    pragma Export (C, Vect_Call_Indirect, "vect_call_indirect");
 
-   -- Process scheduling support
    procedure Vect_Yield;
    pragma Import (C, Vect_Yield, "vect_yield");
 

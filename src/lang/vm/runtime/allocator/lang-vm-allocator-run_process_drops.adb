@@ -25,8 +25,6 @@ separate (Lang.VM.Allocator)
                                  end if;
                               end;
                            end if;
-                           -- Drop dispatch is handled by Op_Drop at runtime;
-                           -- here we just mark the value for collection
                            null;
                         end;
                      end if;

@@ -131,6 +131,14 @@ separate (Lang.VM.IR)
                   for A of Ins.Args loop
                      Result := Result & ", " & "%r" & Trim (Natural'Image (A));
                   end loop;
+               when Op_Alloc_Native =>
+                  Result := Result & "alloc.native " & "%r" & Trim (Natural'Image (Ins.Dest)) & ", size=" & Trim (Interfaces.Integer_64'Image (Ins.Imm_Int));
+               when Op_Free_Native =>
+                  Result := Result & "free.native   " & "%r" & Trim (Natural'Image (Ins.Src1));
+               when Op_Native_Load =>
+                  Result := Result & "native.load   " & "%r" & Trim (Natural'Image (Ins.Dest)) & ", " & "%r" & Trim (Natural'Image (Ins.Src1)) & ", offset=" & Trim (Interfaces.Integer_64'Image (Ins.Imm_Int));
+               when Op_Native_Store =>
+                  Result := Result & "native.store  " & "%r" & Trim (Natural'Image (Ins.Src1)) & ", " & "%r" & Trim (Natural'Image (Ins.Src2)) & ", offset=" & Trim (Interfaces.Integer_64'Image (Ins.Imm_Int));
             end case;
             Result := Result & ASCII.LF;
          end loop;

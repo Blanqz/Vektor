@@ -54,9 +54,6 @@ separate (Lang.VM.Machine)
                                        Unbox_Int (P, S (Base + Ins.Src2))));
 
                      when Op_Icmp =>
-                        --  Integers (small or boxed) compare by value. Anything
-                        --  else (none, bool, pointers) compares by raw word, so
-                        --  none == none holds and none never equals an integer.
                         declare
                            WA : constant TW := S (Base + Ins.Src1);
                            WB : constant TW := S (Base + Ins.Src2);

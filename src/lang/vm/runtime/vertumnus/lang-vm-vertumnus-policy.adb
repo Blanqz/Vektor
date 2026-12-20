@@ -1,0 +1,104 @@
+with Ada.Strings;
+with Ada.Strings.Fixed;
+with Lang.VM.Gc_Policy; use Lang.VM.Gc_Policy;
+
+package body Lang.VM.Vertumnus.Policy is
+
+   function Name (Id : Id_Range) return String is
+   begin
+      return Ada.Strings.Fixed.Trim (Names (Id), Ada.Strings.Right);
+   end Name;
+
+   function Profile_Name (P : Profile_Kind) return String is
+   begin
+      case P is
+         when Prof_Throughput => return "throughput";
+         when Prof_Latency => return "latency";
+         when Prof_Footprint => return "footprint";
+         when Prof_Balanced => return "balanced";
+         when Prof_Constrained => return "constrained";
+      end case;
+   end Profile_Name;
+
+    function Family (Id : Id_Range) return String is
+       P : constant Lang.VM.Gc_Policy.Params := Table (Id);
+    begin
+       if Id = 0 then
+          return "baseline";
+       elsif P.Strategy = Lang.VM.Gc_Policy.Strat_Parallel then
+          if P.Region_Count > 1 then
+             return "parallel-regional";
+          end if;
+          return "parallel";
+       elsif P.Strategy = Lang.VM.Gc_Policy.Strat_Concurrent then
+          if P.Region_Count > 1 then
+             return "concurrent-regional";
+          end if;
+          return "concurrent";
+       elsif P.Region_Count > 1 then
+          return "regional";
+       elsif P.Promotion > 1 then
+          return "generational";
+       elsif P.Nursery_Allocs > 0 then
+          return "nursery";
+       else
+          return "tuned";
+       end if;
+    end Family;
+
+   function Weights_Of (P : Profile_Kind) return Weights is
+   begin
+      case P is
+         when Prof_Throughput  => return (0.30, 0.40, 0.10, 0.10, 0.10);
+         when Prof_Latency     => return (0.10, 0.20, 0.50, 0.10, 0.10);
+         when Prof_Footprint   => return (0.10, 0.10, 0.10, 0.35, 0.35);
+         when Prof_Balanced    => return (0.20, 0.20, 0.20, 0.20, 0.20);
+         when Prof_Constrained => return (0.10, 0.15, 0.15, 0.40, 0.20);
+      end case;
+   end Weights_Of;
+
+   function Limits_Of (P : Profile_Kind) return Limits is
+   begin
+      case P is
+         when Prof_Throughput  => return (100.0, 4.0, 0.50);
+         when Prof_Latency     => return (10.0, 2.0, 0.80);
+         when Prof_Footprint   => return (50.0, 1.0, 0.60);
+         when Prof_Balanced    => return (50.0, 2.5, 0.70);
+         when Prof_Constrained => return (20.0, 1.0, 0.70);
+      end case;
+   end Limits_Of;
+
+   function Hysteresis_Band (P : Profile_Kind) return Long_Float is
+   begin
+      case P is
+         when Prof_Throughput  => return 0.05;
+         when Prof_Latency     => return 0.10;
+         when Prof_Footprint   => return 0.08;
+         when Prof_Balanced    => return 0.05;
+         when Prof_Constrained => return 0.15;
+      end case;
+   end Hysteresis_Band;
+
+   function Required_Persistence (P : Profile_Kind) return Positive is
+   begin
+      case P is
+         when Prof_Throughput  => return 2;
+         when Prof_Latency     => return 5;
+         when Prof_Footprint   => return 4;
+         when Prof_Balanced    => return 3;
+         when Prof_Constrained => return 6;
+      end case;
+   end Required_Persistence;
+
+   function Max_Trial_Windows (P : Profile_Kind) return Positive is
+   begin
+      case P is
+         when Prof_Throughput  => return 6;
+         when Prof_Latency     => return 12;
+         when Prof_Footprint   => return 10;
+         when Prof_Balanced    => return 8;
+         when Prof_Constrained => return 16;
+      end case;
+   end Max_Trial_Windows;
+
+end Lang.VM.Vertumnus.Policy;

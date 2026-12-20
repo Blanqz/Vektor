@@ -1,3 +1,4 @@
+with Lang.VM.Gc_Policy;
 separate (Lang.VM.Allocator)
    function Alloc_Box (M : in out Lang.VM.Machine.Machine; P : Process_Access) return Natural is
       S : Natural;
@@ -6,7 +7,7 @@ separate (Lang.VM.Allocator)
          Grow_Box (P);
          P.GC_Pending := True;
       end if;
-      if P.Box_Free_Top * 8 < P.Box_Cap then
+      if Lang.VM.Gc_Policy.Low (P.Box_Free_Top, P.Box_Cap, M.Params.Free_Shift) then
          P.GC_Pending := True;
       end if;
       S := P.Box_Free (P.Box_Free_Top);
@@ -16,6 +17,10 @@ separate (Lang.VM.Allocator)
       Box_At (P, S).In_Use := True;
       Box_At (P, S).Gen := P.GC_Generation;
       P.Allocs_Since_GC := P.Allocs_Since_GC + 1;
+      P.Bytes_Since_GC := P.Bytes_Since_GC + Lang.VM.Gc_Policy.Box_Bytes;
+      if M.Params.Nursery_Allocs > 0 and then P.Allocs_Since_GC >= M.Params.Nursery_Allocs then
+         P.GC_Pending := True;
+      end if;
       if M.GC_Stress_Interval > 0 and then P.Allocs_Since_GC >= M.GC_Stress_Interval then
          P.GC_Pending := True;
       end if;

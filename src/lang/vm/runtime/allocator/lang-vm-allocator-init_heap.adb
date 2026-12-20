@@ -1,7 +1,6 @@
 separate (Lang.VM.Allocator)
    procedure Init_Heap (M : in out Lang.VM.Machine.Machine; P : Process_Access) is
-      pragma Unreferenced (M);
-      pragma Unreferenced (P);
+      Pol : constant Lang.VM.Gc_Policy.Params := M.Shared.Policy.Current;
    begin
-      null;
+      Init_Regions (P, Natural (Pol.Region_Count));
    end Init_Heap;

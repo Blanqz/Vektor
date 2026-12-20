@@ -48,6 +48,7 @@ separate (Lang.VM.Machine)
    begin
       Ensure_Compiled (M);
       M.Shared := new Shared_Object;
+      M.Shared.Policy.Set (M.Params);
       M.Sched := new Sched_State;
       Lang.VM.Jit.Set_Verify (M.Verify_Roots);
       M.Thread_Count := Workers;
@@ -116,6 +117,7 @@ separate (Lang.VM.Machine)
                   if W.Serialize then
                      W.Shared.Interp.Acquire;
                   end if;
+                  W.Params := W.Shared.Policy.Current;
                   Run_Slice (W, P);
                   if P.Status = Proc_Dead then
                      Reclaim (W, P);
@@ -208,7 +210,6 @@ separate (Lang.VM.Machine)
                      & " passes=" & Img (Interfaces.Unsigned_64 (S.Passes))
                      & " heaps_walked=" & Img (Interfaces.Unsigned_64 (S.Heaps_Walked))
                      & " major_heaps=" & Img (Interfaces.Unsigned_64 (S.Major_Heaps))
-                     & " foreign_walks=" & Img (Interfaces.Unsigned_64 (S.Foreign_Walks))
                      & " freed_minor=" & Img (Interfaces.Unsigned_64 (S.Freed_Minor))
                      & " freed_major=" & Img (Interfaces.Unsigned_64 (S.Freed_Major))
                      & " pause_total_ns=" & Img (S.Pause_Total_Ns)
@@ -217,9 +218,17 @@ separate (Lang.VM.Machine)
                      & " young_seen=" & Img (Interfaces.Unsigned_64 (S.Young_Seen))
                      & " young_survived=" & Img (Interfaces.Unsigned_64 (S.Young_Survived))
                      & " mark_ns=" & Img (S.Mark_Total_Ns)
-                     & " marked_minor=" & Img (Interfaces.Unsigned_64 (S.Marked_Minor))
-                     & " old_marked=" & Img (Interfaces.Unsigned_64 (S.Old_Marked))
+                     & " minor_passes=" & Img (Interfaces.Unsigned_64 (S.Minor_Passes))
+                     & " major_passes=" & Img (Interfaces.Unsigned_64 (S.Major_Passes))
+                     & " freed_bytes=" & Img (Interfaces.Unsigned_64 (S.Freed_Bytes))
+                     & " alloc_bytes=" & Img (Interfaces.Unsigned_64 (S.Alloc_Bytes))
+                     & " promoted=" & Img (Interfaces.Unsigned_64 (S.Promoted))
+                     & " objects_scanned=" & Img (Interfaces.Unsigned_64 (S.Objects_Scanned))
+                     & " refs_scanned=" & Img (Interfaces.Unsigned_64 (S.Refs_Scanned))
+                     & " remembered_scanned=" & Img (Interfaces.Unsigned_64 (S.Remembered_Scanned))
+                     & " violations=" & Img (Interfaces.Unsigned_64 (S.Violations))
                      & " buckets=" & Buckets (S)
+                     & " foreign_walks=" & Img (Interfaces.Unsigned_64 (S.Foreign_Walks))
                      & " pause_max_ns=" & Img (S.Pause_Max_Ns)
                      & " pause_p50_ns=" & Img (Percentile (S, 50))
                      & " pause_p95_ns=" & Img (Percentile (S, 95))

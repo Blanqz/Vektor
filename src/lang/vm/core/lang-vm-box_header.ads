@@ -3,7 +3,7 @@ use Interfaces;
 
 package Lang.VM.Box_Header is
 
-   type Box_Kind is (Kind_Int64, Kind_Float64);
+   type Box_Kind is (Kind_Int64, Kind_Float64, Kind_NativePtr);
 
    type Box_Header is private;
 

@@ -1,3 +1,4 @@
+with Lang.VM.Gc_Policy;
 with Ada.Unchecked_Deallocation;
 with Ada.Containers.Vectors;
 with Ada.Containers.Doubly_Linked_Lists;
@@ -74,6 +75,7 @@ package Lang.VM.Machine is
        Large  : Boolean := False;
        Buf_Id : Natural := 0;
        Gen    : Natural := 0;
+       Fwd    : Natural := 0;
    end record;
    Str_Chunk_Size : constant := 2;
    type Str_Chunk is array (1 .. Str_Chunk_Size) of aliased Str_Entry;
@@ -103,6 +105,7 @@ package Lang.VM.Machine is
       Pinned    : Boolean := False;
       Gen       : Natural := 0;
       Remembered : Boolean := False;
+      Fwd       : Natural := 0;
    end record;
    Obj_Chunk_Size : constant := 2;
    type Obj_Chunk is array (1 .. Obj_Chunk_Size) of aliased Obj_Entry;
@@ -130,7 +133,9 @@ package Lang.VM.Machine is
       Header  : Lang.VM.Box_Header.Box_Header := Lang.VM.Box_Header.Make (Lang.VM.Box_Header.Kind_Int64);
       Value   : Interfaces.Unsigned_64 := 0;
       In_Use  : Boolean := False;
+      Pinned  : Boolean := False;
       Gen     : Natural := 0;
+      Fwd     : Natural := 0;
    end record;
    Box_Chunk_Size : constant := 2;
    type Box_Chunk is array (1 .. Box_Chunk_Size) of aliased Box_Entry;
@@ -145,8 +150,29 @@ package Lang.VM.Machine is
    type Index_Array is array (Positive range <>) of Natural;
    type Index_Array_Access is access Index_Array;
 
+   type Handle_Entry is record
+      Target   : TW := Lang.VM.Tagged_Word.Make_Small_Int (0);
+      Epoch    : Natural := 0;
+      RefCount : Natural := 0;
+      In_Use   : Boolean := False;
+   end record;
+   type Handle_Array is array (Positive range <>) of Handle_Entry;
+   type Handle_Array_Access is access Handle_Array;
+
    type Process;
    type Process_Access is access all Process;
+
+   Max_Native_Allocs : constant := 256;
+   type Native_Buffer is array (Positive range <>) of aliased Interfaces.Unsigned_8;
+   type Native_Buffer_Access is access all Native_Buffer;
+   type Native_Allocation is record
+      Addr  : Interfaces.Unsigned_64 := 0;
+      Size  : Natural := 0;
+      Buf   : Native_Buffer_Access := null;
+      In_Use: Boolean := False;
+   end record;
+   type Native_Allocation_Array is array (1 .. Max_Native_Allocs) of Native_Allocation;
+   type Native_Allocation_Access is access Native_Allocation_Array;
 
    type Mail_Entry is record
       Block : Process_Access := null;
@@ -167,19 +193,21 @@ package Lang.VM.Machine is
        VTable_Pool  : VT_Chunk_Table_Access := null;
        VTable_Chunks : Natural := 0;
        VT_Cap       : Natural := 0;
-       Box_Pool     : Box_Chunk_Table_Access := null;
-       Box_Chunks   : Natural := 0;
-       Box_Cap      : Natural := 0;
-       Str_Free     : Index_Array_Access := null;
-       Str_Free_Top : Natural := 0;
-       Obj_Free     : Index_Array_Access := null;
-       Obj_Free_Top : Natural := 0;
-       VT_Free      : Index_Array_Access := null;
-       VT_Free_Top  : Natural := 0;
-       Box_Free     : Index_Array_Access := null;
-       Box_Free_Top : Natural := 0;
-       Large_Buffers : Large_Buffer_Array_Access := null;
-       Status     : Process_Status := Proc_Runnable;
+        Box_Pool     : Box_Chunk_Table_Access := null;
+        Box_Chunks   : Natural := 0;
+        Box_Cap      : Natural := 0;
+        Str_Free     : Index_Array_Access := null;
+        Str_Free_Top : Natural := 0;
+        Obj_Free     : Index_Array_Access := null;
+        Obj_Free_Top : Natural := 0;
+        VT_Free      : Index_Array_Access := null;
+        VT_Free_Top  : Natural := 0;
+        Box_Free     : Index_Array_Access := null;
+        Box_Free_Top : Natural := 0;
+         Large_Buffers : Large_Buffer_Array_Access := null;
+         Regions      : Lang.VM.Gc_Policy.Region_Array := (others => <>);
+         Region_Next  : Lang.VM.Gc_Policy.Region_Id := 1;
+         Status     : Process_Status := Proc_Runnable;
        GC_Pending : Boolean := False;
        GC_Generation : Natural := 0;
        Major_GC      : Boolean := False;
@@ -190,8 +218,15 @@ package Lang.VM.Machine is
        Live_After_Major : Natural := 0;
        Minors_Since_Major : Natural := 0;
        Force_Major   : Boolean := False;
-       Remembered_List : Index_Array_Access := null;
-       Remembered_N    : Natural := 0;
+        Remembered_List : Index_Array_Access := null;
+        Remembered_N    : Natural := 0;
+        Handle_Table     : Handle_Array_Access := null;
+        Handle_Cap       : Natural := 0;
+        Handle_Top       : Natural := 0;
+        Pinned_Str_Count : Natural := 0;
+        Pinned_Obj_Count : Natural := 0;
+        Pinned_Box_Count : Natural := 0;
+        Pinned_Bytes     : Natural := 0;
        Result     : TW := Lang.VM.Tagged_Word.Make_Small_Int (0);
        Reductions : Natural := 2000;
        Frames     : Frame_Array_Access := null;
@@ -209,10 +244,30 @@ package Lang.VM.Machine is
        Lim_Deny       : Natural := 0;
        Violated       : Boolean := False;
        Assigned_Thread : Natural := 1;
-       Deep_Copy_In_Progress : Boolean := False;
-       Queued    : Boolean := False;
-       Timer_Gen : Natural := 0;
-   end record;
+        Deep_Copy_In_Progress : Boolean := False;
+        Young_K        : Natural := 1;
+        Last_K         : Natural := 1;
+        Bytes_Since_GC : Natural := 0;
+        Queued    : Boolean := False;
+        Timer_Gen : Natural := 0;
+          Concurrent_Marking : Boolean := False;
+          Concurrent_Allocs_Since_Yield : Natural := 0;
+          Concurrent_Mark_Stack : System.Address := System.Null_Address;
+          Concurrent_Mgr      : System.Address := System.Null_Address;
+          Concurrent_Markers  : System.Address := System.Null_Address;
+          Concurrent_Workers  : Positive := 1;
+          Native_Count    : Natural := 0;
+          Native_Bytes    : Natural := 0;
+          Native_Pool     : Native_Allocation_Access := null;
+          Shadow_Barrier_Active : Boolean := False;
+          Shadow_Barrier_Slot   : Natural := 0;
+          Shadow_Barrier_Field  : Natural := 0;
+          Shadow_Barrier_Old    : TW := Lang.VM.Tagged_Word.Make_Small_Int (0);
+          Shadow_Barrier_Hits   : Natural := 0;
+          Shadow_Barrier_Misses : Natural := 0;
+          Handshake_Deadline : Natural := 0;
+          Handshake_Acked    : Boolean := False;
+      end record;
 
    package Process_Vectors is new Ada.Containers.Vectors (Positive, Process_Access);
    package Process_Lists is new Ada.Containers.Doubly_Linked_Lists (Process_Access);
@@ -338,25 +393,34 @@ package Lang.VM.Machine is
 
    type Gc_Stat is record
       Passes         : Natural := 0;
+      Minor_Passes   : Natural := 0;
+      Major_Passes   : Natural := 0;
       Heaps_Walked   : Natural := 0;
       Major_Heaps    : Natural := 0;
-      Foreign_Walks  : Natural := 0;
+      Foreign_Walks : Natural := 0;    
       Freed_Minor    : Natural := 0;
       Freed_Major    : Natural := 0;
+      Freed_Bytes    : Natural := 0;
+      Alloc_Bytes    : Natural := 0;
+      Promoted       : Natural := 0;
       Pause_Total_Ns : Interfaces.Unsigned_64 := 0;
       Pause_Major_Ns : Interfaces.Unsigned_64 := 0;
       Pause_Max_Ns   : Interfaces.Unsigned_64 := 0;
-      Allocs_Total  : Natural := 0;
-      Young_Seen    : Natural := 0;
-      Young_Survived: Natural := 0;
-      Mark_Total_Ns : Interfaces.Unsigned_64 := 0;
-      Marked_Minor  : Natural := 0;
-      Old_Marked    : Natural := 0;
-      Bucket_Passes : Bucket_Count_Array := (others => 0);
-      Bucket_Ns     : Bucket_Ns_Array := (others => 0);
-      Pause_Samples : Pause_Sample_Array := (others => 0);
-      Pause_Count   : Natural := 0;
-   end record;
+      Allocs_Total   : Natural := 0;
+      Young_Seen     : Natural := 0;
+      Young_Survived : Natural := 0;
+      Mark_Total_Ns  : Interfaces.Unsigned_64 := 0;
+      Objects_Scanned : Natural := 0;
+      Refs_Scanned   : Natural := 0;
+      Remembered_Scanned : Natural := 0;
+       Violations     : Natural := 0;
+       Bucket_Passes  : Bucket_Count_Array := (others => 0);
+       Bucket_Ns      : Bucket_Ns_Array := (others => 0);
+       Pause_Samples  : Pause_Sample_Array := (others => 0);
+       Pause_Count    : Natural := 0;
+       Compacted_Objects : Natural := 0;
+       Compact_Pause_Ns  : Interfaces.Unsigned_64 := 0;
+    end record;
    type Gc_Stat_Array is array (Worker_Index) of Gc_Stat;
 
    type Migr_Stat is record
@@ -367,6 +431,7 @@ package Lang.VM.Machine is
 
    type Shared_Object is limited record
       Registry  : Registry_Type;
+      Policy    : Lang.VM.Gc_Policy.Store;
       Dispatch  : Dispatch_Type;
       Sleepers  : Sleeper_Array;
       Gate      : Jit_Gate_Type;
@@ -389,6 +454,7 @@ package Lang.VM.Machine is
        Inbox_Items : Inbound_Vectors.Vector;
        GC_Stress_Interval : Natural := 0;
        Verify_Roots : Boolean := False;
+       Params    : Lang.VM.Gc_Policy.Params := Lang.VM.Gc_Policy.Baseline;
        Jit_Threshold : Natural := 2;
        Initial_Memory : Natural := 2;
        Max_Memory : Natural := 0;
@@ -407,8 +473,12 @@ package Lang.VM.Machine is
        Gc_Report : Boolean := False;
        Migr      : Migr_Stat;
        Jit_Stats : Boolean := False;
-       Jit_Deopts : Boolean := False;
-   end record;
+        Jit_Deopts : Boolean := False;
+         Vertumnus_Enabled : Boolean := False;
+         Transition_Pending : Boolean := False;
+         Transition_Target  : Natural := 0;
+         Transition_Protocol : Natural := 0;  
+     end record;
 
    function Func_Index (M : Machine; Name : String) return Natural;
    procedure Spawn_Process (M : in out Machine; Func_Name : String; New_Pid : out Natural);

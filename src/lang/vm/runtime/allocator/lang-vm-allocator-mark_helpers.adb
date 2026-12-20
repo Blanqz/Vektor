@@ -30,6 +30,7 @@ package body Lang.VM.Allocator.Mark_Helpers is
          Markers_N := Markers;
          Stopped   := 0;
          Scans_Sum := 0;
+         Refs_Sum  := 0;
          Done      := False;
          Broken    := False;
       end Init;
@@ -76,10 +77,11 @@ package body Lang.VM.Allocator.Mark_Helpers is
          end if;
       end Take;
 
-      procedure Stop (Scans : Natural) is
+      procedure Stop (Scans, Refs : Natural) is
       begin
          Stopped := Stopped + 1;
          Scans_Sum := Scans_Sum + Scans;
+         Refs_Sum := Refs_Sum + Refs;
       end Stop;
 
       procedure Fail is
@@ -93,6 +95,7 @@ package body Lang.VM.Allocator.Mark_Helpers is
       end Wait_Stopped;
 
       function Total_Scans return Natural is (Scans_Sum);
+      function Total_Refs return Natural is (Refs_Sum);
       function Failed return Boolean is (Broken);
 
       procedure Release is
@@ -133,6 +136,8 @@ package body Lang.VM.Allocator.Mark_Helpers is
       St.Items := new Index_Array (1 .. Local_Cap);
       St.Top := 0;
       St.Scans := 0;
+      St.Refs := 0;
+      St.Remembered_Seen := 0;
    end Init_Stack;
 
    procedure Free_Stack (St : in out Stack_Rec) is
@@ -181,19 +186,20 @@ package body Lang.VM.Allocator.Mark_Helpers is
       end loop;
    end Share;
 
+   function Young (P : Process_Access; Gen : Natural) return Boolean is
+     (Gen + P.Young_K >= P.GC_Generation);
+
    function Must_Trace (P : Process_Access; S : Natural) return Boolean is
       E : constant access Obj_Entry := Obj_At (P, S);
    begin
-      return P.Major_GC or else E.Remembered or else E.Gen + 1 >= P.GC_Generation;
+      return P.Major_GC or else E.Remembered or else Young (P, E.Gen);
    end Must_Trace;
-
-   function Leaf_Traced (P : Process_Access; Gen : Natural) return Boolean is
-     (P.Major_GC or else Gen + 1 >= P.GC_Generation);
 
    procedure Mark_Remembered (C : Context_Type; Own : in out Stack_Rec) is
       P : constant Process_Access := C.P;
       S : Natural;
    begin
+      Own.Remembered_Seen := Own.Remembered_Seen + P.Remembered_N;
       for K in 1 .. P.Remembered_N loop
          S := P.Remembered_List (K);
          if Obj_At (P, S).In_Use and then Obj_At (P, S).Remembered and then Claim (C.Obj_Marks, S) then
@@ -208,7 +214,7 @@ package body Lang.VM.Allocator.Mark_Helpers is
    begin
       if Is_Box (W) then
          S := Box_Slot (P, W);
-         if S > 0 and then Leaf_Traced (P, Box_At (P, S).Gen) then
+         if S > 0 and then (P.Major_GC or else Young (P, Box_At (P, S).Gen)) then
             declare Ignored : constant Boolean := Claim (C.Box_Marks, S); begin null; end;
          end if;
          return;
@@ -218,7 +224,7 @@ package body Lang.VM.Allocator.Mark_Helpers is
       end if;
       S := Str_Slot (P, W);
       if S > 0 then
-         if Leaf_Traced (P, Str_At (P, S).Gen) then
+         if P.Major_GC or else Young (P, Str_At (P, S).Gen) then
             declare Ignored : constant Boolean := Claim (C.Str_Marks, S); begin null; end;
          end if;
       else
@@ -232,7 +238,7 @@ package body Lang.VM.Allocator.Mark_Helpers is
             end if;
          else
             S := Box_Slot (P, W);
-            if S > 0 and then Leaf_Traced (P, Box_At (P, S).Gen) then
+            if S > 0 and then (P.Major_GC or else Young (P, Box_At (P, S).Gen)) then
                declare Ignored : constant Boolean := Claim (C.Box_Marks, S); begin null; end;
             end if;
          end if;
@@ -252,6 +258,11 @@ package body Lang.VM.Allocator.Mark_Helpers is
             declare Ignored : constant Boolean := Claim (C.Str_Marks, I); begin null; end;
          end if;
       end loop;
+      for I in 1 .. P.Box_Cap loop
+         if Box_At (P, I).In_Use and then Box_At (P, I).Pinned then
+            declare Ignored : constant Boolean := Claim (C.Box_Marks, I); begin null; end;
+         end if;
+      end loop;
    end Pin_All;
 
    procedure Mark_Root (C : Context_Type; Own : in out Stack_Rec; W : TW) is
@@ -259,7 +270,7 @@ package body Lang.VM.Allocator.Mark_Helpers is
       Mark_To (C, W, Own);
    end Mark_Root;
 
-   procedure Drain (C : Context_Type; St : in out Stack_Rec) is
+   procedure Drain (C : in out Context_Type; St : in out Stack_Rec) is
       P        : constant Process_Access := C.P;
       S        : Natural;
       Batch    : Index_Array (1 .. Batch_Cap);
@@ -271,6 +282,7 @@ package body Lang.VM.Allocator.Mark_Helpers is
             S := St.Items (St.Top);
             St.Top := St.Top - 1;
             St.Scans := St.Scans + 1;
+            St.Refs := St.Refs + Obj_At (P, S).Count;
             for I in 1 .. Obj_At (P, S).Count loop
                Mark_To (C, Obj_At (P, S).Fields (I), St);
             end loop;
@@ -311,13 +323,14 @@ package body Lang.VM.Allocator.Mark_Helpers is
             end Start;
             St.Top := 0;
             St.Scans := 0;
+            St.Refs := 0;
             begin
                Drain (Job, St);
-               Job.Pool.Stop (St.Scans);
+               Job.Pool.Stop (St.Scans, St.Refs);
             exception
                when others =>
                   Job.Pool.Fail;
-                  Job.Pool.Stop (0);
+                  Job.Pool.Stop (0, 0);
             end;
          or
             terminate;
@@ -329,11 +342,12 @@ package body Lang.VM.Allocator.Mark_Helpers is
    Rows : array (Worker_Index) of Helper_Row := (others => (others => null));
 
    procedure Run_Job (C : in out Context_Type; Own : in out Stack_Rec;
-                      Worker : Positive; Scans : out Natural) is
+                      Worker : Positive; Scans, Refs : out Natural) is
    begin
       if C.Helpers = 0 then
          Drain (C, Own);
          Scans := Own.Scans;
+         Refs := Own.Refs;
          return;
       end if;
       Share (C, Own);
@@ -349,6 +363,206 @@ package body Lang.VM.Allocator.Mark_Helpers is
          raise Program_Error with "parallel marking: a helper failed";
       end if;
       Scans := Own.Scans + C.Pool.Total_Scans;
-   end Run_Job;
+      Refs := Own.Refs + C.Pool.Total_Refs;
+    end Run_Job;
+
+    procedure Free_Stack (St : in out Stack_Rec_Access) is
+    begin
+       if St /= null then
+          Free_Index (St.Items);
+       end if;
+    end Free_Stack;
+
+    procedure Concurrent_Yield (C : in out Context_Type; Own : in out Stack_Rec;
+                                Quantum : Natural; More : out Boolean) is
+       Steps : Natural := 0;
+    begin
+       if C.Helpers = 0 then
+          while Own.Top > 0 and then Steps < Quantum loop
+             Drain (C, Own);
+             Steps := Steps + 1;
+          end loop;
+          More := Own.Top > 0;
+          return;
+       end if;
+       if C.Pool /= null then
+          declare
+             Batch : Index_Array (1 .. Batch_Cap);
+             N : Natural;
+             Finished : Boolean;
+          begin
+             C.Pool.Going_Idle;
+             C.Pool.Take (Batch, N, Finished);
+             if not Finished and then N > 0 then
+                for I in 1 .. N loop
+                   Push (C, Own, Batch (I));
+                end loop;
+                while Own.Top > 0 and then Steps < Quantum loop
+                   Drain (C, Own);
+                   Steps := Steps + 1;
+                end loop;
+             end if;
+             More := (not Finished) or else Own.Top > 0;
+          end;
+       else
+          More := False;
+       end if;
+     end Concurrent_Yield;
+
+
+   protected body Concurrent_Mark_Manager is
+
+      procedure Init (Workers : Positive) is
+      begin
+         if Work_Store = null then
+            Work_Store := new Index_Array (1 .. 1024);
+         end if;
+         Work_Pend   := 0;
+         Workers_N   := Workers;
+         Workers_Done := 0;
+         Roots_Done  := False;
+         Marking_Done := False;
+      end Init;
+
+      procedure Push_Work (Item : Natural) is
+      begin
+         if Work_Pend >= Work_Store'Last then
+            declare
+               Bigger : constant Index_Array_Access := new Index_Array (1 .. 2 * Work_Store'Last);
+            begin
+               Bigger (1 .. Work_Pend) := Work_Store (1 .. Work_Pend);
+               Free_Index (Work_Store);
+               Work_Store := Bigger;
+            end;
+         end if;
+         Work_Pend := Work_Pend + 1;
+         Work_Store (Work_Pend) := Item;
+      end Push_Work;
+
+      procedure Pop_Work (Item : out Natural; Found : out Boolean) is
+      begin
+         if Work_Pend = 0 then
+            if Marking_Done then
+               Found := False;
+            else
+               Found := True;  
+            end if;
+         else
+            Item := Work_Store (Work_Pend);
+            Work_Pend := Work_Pend - 1;
+            Found := True;
+         end if;
+      end Pop_Work;
+
+      procedure Set_Roots_Complete is
+      begin
+         Roots_Done := True;
+      end Set_Roots_Complete;
+
+      function Roots_Complete return Boolean is (Roots_Done);
+
+      procedure Set_Marking_Complete is
+      begin
+         Marking_Done := True;
+      end Set_Marking_Complete;
+
+      function Marking_Complete return Boolean is (Marking_Done);
+
+      procedure Wait_For_Completion is
+      begin
+         null;
+      end Wait_For_Completion;
+
+      function Work_Available return Boolean is (Work_Pend > 0);
+
+   end Concurrent_Mark_Manager;
+
+   task body Concurrent_Marker is
+      Mgr_Ref : Concurrent_Mark_Manager_Access;
+      Ctx : Context_Type;
+      Own : Stack_Rec;
+      Str_Marks : Mark_Access := new Mark_Array'(0 => 0);
+      Obj_Marks : Mark_Access := new Mark_Array'(0 => 0);
+      Box_Marks : Mark_Access := new Mark_Array'(0 => 0);
+      VT_Marks  : Mark_Access := new Mark_Array'(0 => 0);
+   begin
+      accept Start (Mgr : Concurrent_Mark_Manager_Access; P : Process_Access) do
+         Mgr_Ref := Mgr;
+         Ctx.P := P;
+      end Start;
+
+      Ctx.Str_Marks := Str_Marks;
+      Ctx.Obj_Marks := Obj_Marks;
+      Ctx.Box_Marks := Box_Marks;
+      Ctx.VT_Marks  := VT_Marks;
+      Ctx.Pool      := null;
+      Ctx.Helpers   := 0;
+      Init_Stack (Own);
+
+       loop
+          declare
+             Item : Natural;
+             Got  : Boolean;
+          begin
+             Mgr_Ref.Pop_Work (Item, Got);
+             if Got then
+                if Ctx.P /= null then
+                   declare
+                      S : Natural;
+                   begin
+                      if Claim (Ctx.Obj_Marks, Item) then
+                         Push (Ctx, Own, Item);
+
+                         while Own.Top > 0 loop
+                            S := Own.Items (Own.Top);
+                            Own.Top := Own.Top - 1;
+                            Own.Scans := Own.Scans + 1;
+                            if S > 0 and then S <= Ctx.P.Obj_Cap and then Obj_At (Ctx.P, S).In_Use then
+                               Own.Refs := Own.Refs + Obj_At (Ctx.P, S).Count;
+                               for I in 1 .. Obj_At (Ctx.P, S).Count loop
+                                  Mark_To (Ctx, Obj_At (Ctx.P, S).Fields (I), Own);
+                               end loop;
+                            end if;
+                         end loop;
+                      end if;
+                   end;
+                end if;
+             else
+                exit when Mgr_Ref.Marking_Complete and then not Mgr_Ref.Work_Available;
+                delay 0.005; 
+             end if;
+          end;
+       end loop;
+
+       Free_Stack (Own);
+    end Concurrent_Marker;
+
+   procedure Spawn_Concurrent_Markers (Mgr : Concurrent_Mark_Manager_Access;
+                                       P   : Process_Access;
+                                       Workers : Positive;
+                                       Markers : out Marker_Addrs_Access) is
+   begin
+      Markers := new Marker_Addrs;
+      Markers.Count := Workers;
+      for I in 1 .. Workers loop
+         declare
+            New_Marker : Concurrent_Marker_Access := new Concurrent_Marker;
+         begin
+            Markers.Addrs (I) := New_Marker;
+            New_Marker.all.Start (Mgr, P);
+         end;
+      end loop;
+   end Spawn_Concurrent_Markers;
+
+   procedure Shutdown_Concurrent_Markers (Markers : Marker_Addrs_Access) is
+   begin
+      if Markers /= null then
+         for I in 1 .. Markers.Count loop
+            if Markers.Addrs (I) /= null then
+               abort Markers.Addrs (I).all;
+            end if;
+         end loop;
+      end if;
+   end Shutdown_Concurrent_Markers;
 
 end Lang.VM.Allocator.Mark_Helpers;

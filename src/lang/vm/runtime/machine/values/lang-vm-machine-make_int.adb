@@ -9,5 +9,6 @@ separate (Lang.VM.Machine)
       Slot := Allocator.Alloc_Box (M, P);
       Box_At (P, Slot).Header := Lang.VM.Box_Header.Make (Lang.VM.Box_Header.Kind_Int64);
       Box_At (P, Slot).Value := Cast (Value);
+      Lang.VM.Allocator.Check_Concurrent_Yield (M, P);
       return Box_Ptr (Slot);
    end Make_Int;

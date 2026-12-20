@@ -5,14 +5,15 @@ with Interfaces;
 package Lang.VM.IR is
 
    type Ir_Op is
-     (Op_Const_Int, Op_Const_Float, Op_Const_Bool, Op_Const_Str, Op_Const_None,
-      Op_Move, Op_Add_Int, Op_Sub_Int, Op_Mul_Int, Op_Div_Int, Op_Mod_Int,
-      Op_Add_Float, Op_Sub_Float, Op_Mul_Float, Op_Div_Float,
-      Op_Icmp, Op_Br, Op_Jmp, Op_Label, Op_Call, Op_Ret, Op_Safepoint, Op_Phi,
-      Op_Spawn, Op_Send, Op_Receive, Op_Self, Op_Drop, Op_FfiCall,
-      Op_New, Op_FieldGet, Op_FieldSet, Op_RefNew, Op_RefGet, Op_RefSet,
-      Op_VTableNew, Op_DynNew, Op_DynCall,
-      Op_FuncRef, Op_Call_Indirect);
+      (Op_Const_Int, Op_Const_Float, Op_Const_Bool, Op_Const_Str, Op_Const_None,
+       Op_Move, Op_Add_Int, Op_Sub_Int, Op_Mul_Int, Op_Div_Int, Op_Mod_Int,
+       Op_Add_Float, Op_Sub_Float, Op_Mul_Float, Op_Div_Float,
+       Op_Icmp, Op_Br, Op_Jmp, Op_Label, Op_Call, Op_Ret, Op_Safepoint, Op_Phi,
+       Op_Spawn, Op_Send, Op_Receive, Op_Self, Op_Drop, Op_FfiCall,
+       Op_New, Op_FieldGet, Op_FieldSet, Op_RefNew, Op_RefGet, Op_RefSet,
+       Op_VTableNew, Op_DynNew, Op_DynCall,
+       Op_FuncRef, Op_Call_Indirect,
+       Op_Alloc_Native, Op_Free_Native, Op_Native_Load, Op_Native_Store);
 
    type Cmp_Op is (Cmp_Eq, Cmp_Ne, Cmp_Lt, Cmp_Le, Cmp_Gt, Cmp_Ge);
 

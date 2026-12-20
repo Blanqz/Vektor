@@ -41,7 +41,6 @@ is
       C_Name : chars_ptr := New_String (Name);
       Addr   : System.Address;
    begin
-      --  A null handle makes dlsym search the global scope (RTLD_DEFAULT).
       Addr := Dlsym (System.Null_Address, C_Name);
       if Addr = System.Null_Address then
          Addr := Lookup_In_Library ("libc.so.6", C_Name);
