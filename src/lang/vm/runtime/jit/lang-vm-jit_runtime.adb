@@ -5,6 +5,7 @@ with System.Storage_Elements;
 with Lang.VM.Code;
 with Lang.VM.Jit;
 with Lang.VM.Tagged_Word;
+with Lang.VM.Transformation; use Lang.VM.Transformation;
 
 package body Lang.VM.Jit_Runtime is
 
@@ -222,45 +223,78 @@ package body Lang.VM.Jit_Runtime is
                             Idx      : Interfaces.Integer_64;
                             Ctx      : System.Address;
                             Res      : System.Address) return Interfaces.C.int
-   is
-      E    : constant Env_Access := To_Env (Env_Addr);
-      Ok   : Boolean;
-      Slot : System.Address;
-      Regs : System.Address;
-   begin
-      Lang.VM.Machine.Jit_Enter (To_Machine (E.M).all, E.P, Natural (Idx), Ok, Slot, Regs);
-      if not Ok then
-         Refresh_View (E.all);
-         return 1;
-      end if;
-      To_Addr_Ptr (Res).all := Slot;
-      To_Addr_Ptr (Plus (Res, 8)).all := Regs;
-      Refresh_Gc (Ctx, E.P);
-      Refresh_View (E.all);
-      return 0;
-   exception
-      when others =>
-         Refresh_View (E.all);
-         return 1;
-   end Enter_Callback;
+    is
+       E    : constant Env_Access := To_Env (Env_Addr);
+       Ok   : Boolean;
+       Slot : System.Address;
+       Regs : System.Address;
+       Found: Boolean;
+       TId  : Transformation_Id;
+       Cat  : Legality_Category;
+    begin
+       TId := Find_Transformation_For_Function (Natural (Idx), Found);
+       if Found then
+          Cat := Prove_Legality (TId);
+          if Cat = Rejected then
+             Refresh_View (E.all);
+             return 1;
+          end if;
+          if Any_Guard_Invalid (TId) then
+             Refresh_View (E.all);
+             return 1;
+          end if;
+       end if;
+
+       Lang.VM.Machine.Jit_Enter (To_Machine (E.M).all, E.P, Natural (Idx), Ok, Slot, Regs);
+       if not Ok then
+          Refresh_View (E.all);
+          return 1;
+       end if;
+       To_Addr_Ptr (Res).all := Slot;
+       To_Addr_Ptr (Plus (Res, 8)).all := Regs;
+       Refresh_Gc (Ctx, E.P);
+       Refresh_View (E.all);
+       return 0;
+    exception
+       when others =>
+          Refresh_View (E.all);
+          return 1;
+    end Enter_Callback;
 
    function Leave_Callback (Env_Addr : System.Address;
                             Ctx      : System.Address;
                             Value    : Interfaces.Unsigned_64) return System.Address
-     with Convention => C;
+      with Convention => C;
 
    function Leave_Callback (Env_Addr : System.Address;
                             Ctx      : System.Address;
                             Value    : Interfaces.Unsigned_64) return System.Address
-   is
-      E    : constant Env_Access := To_Env (Env_Addr);
-      Regs : System.Address;
-   begin
-      Lang.VM.Machine.Jit_Leave (E.P, To_Word (Value), Regs);
-      Refresh_Gc (Ctx, E.P);
-      Refresh_View (E.all);
-      return Regs;
-   end Leave_Callback;
+     is
+       E    : constant Env_Access := To_Env (Env_Addr);
+       Regs : System.Address;
+    begin
+       Lang.VM.Machine.Jit_Leave (E.P, To_Word (Value), Regs);
+       Refresh_Gc (Ctx, E.P);
+       Refresh_View (E.all);
+       declare
+          Txn      : constant Transaction_Id := Begin_Transaction (Transformation_Id'First);
+          Local_Cnt: Natural := Natural (E.P.Sp - E.P.Frames (E.P.Depth).Base);
+          Stack_Cnt: Natural := Natural (E.P.Sp);
+       begin
+          Record_Statepoint
+            (Txn       => Txn,
+             Pc        => Natural (E.P.Frames (E.P.Depth).Pc),
+             Frame_Depth => E.P.Depth,
+             Local_Count => Local_Cnt,
+             Stack_Count => Stack_Cnt,
+             Object_Count => 0,
+             Pending_Exception => False,
+             Reduction_Count => Natural (E.P.Reductions));
+          Rollback_Transaction (Txn);
+       end;
+
+       return Regs;
+    end Leave_Callback;
 
    procedure Resume_Callback (Env_Addr : System.Address; Pc : Interfaces.Integer_64)
      with Convention => C;
