@@ -69,6 +69,9 @@ JitStoreSlot *jitstore_slot_new_fn(JitStoreCompileFn compile_fn,
     s->compile_fn = compile_fn;
     s->run_fn     = run_fn;
     s->release_fn = release_fn;
+    s->words      = NULL;
+    s->words_count = 0;
+    atomic_init(&s->words_owned, 0);
 
     JitStoreVersion *base = calloc(1, sizeof *base);
     if (base) {
@@ -141,6 +144,9 @@ void jitstore_slot_free(JitStoreSlot *s)
         }
         prev = cur;
         cur = cur->global_next;
+    }
+    if (s->words && atomic_load(&s->words_owned)) {
+        free(s->words);
     }
     free(s);
 }
@@ -423,9 +429,17 @@ int jitstore_compile(JitStoreSlot *s, const int64_t *words, size_t count)
         return -1;
     }
 
+    if (s->words && atomic_load(&s->words_owned)) {
+        free(s->words);
+    }
+    s->words = malloc(count * sizeof(int64_t));
+    if (s->words) {
+        memcpy(s->words, words, count * sizeof(int64_t));
+        s->words_count = count;
+        atomic_store(&s->words_owned, 1);
+    }
+
     int tier = 1;
-    size_t code_size = 0;
-    (void)code_size;
     int rc = jitstore_add_version(s, h, tier, 0, 0, 0, 0, 0, 0, 0);
     if (rc != 0) {
         if (s->release_fn) {
@@ -462,8 +476,24 @@ int jitstore_promote(JitStoreSlot *s)
     if (cur->tier != 1) {
         return cur->tier;
     }
-    (void)s;
-    return cur->tier;
+    if (!s->words || s->words_count == 0) {
+        return cur->tier;
+    }
+    void *h = s->compile_fn(s->words, s->words_count);
+    if (!h) {
+        return cur->tier;
+    }
+    int rc = jitstore_add_version(s, h, 2, cur->specialization_sig,
+                                  cur->guards_mask, cur->deps_mask,
+                                  cur->profile_provenance, 0, 0, 0);
+    if (rc != 0) {
+        if (s->release_fn) {
+            s->release_fn(h);
+        }
+        return cur->tier;
+    }
+    n_promotions++;
+    return 2;
 }
 
 void jitstore_reclaim(void)

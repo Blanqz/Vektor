@@ -64,6 +64,10 @@ struct JitStoreSlot {
     JitStoreCompileFn  compile_fn;
     JitStoreRunFn      run_fn;
     JitStoreReleaseFn  release_fn;
+    
+    int64_t             *words;
+    size_t               words_count;
+    _Atomic int          words_owned; 
 };
 
 int jitstore_run_nested(JitStoreSlot *s, uint64_t *regs, uint64_t *out, int64_t *ctx);
