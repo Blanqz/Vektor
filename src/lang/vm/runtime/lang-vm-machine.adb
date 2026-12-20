@@ -15,6 +15,7 @@ with Lang.VM.IR;            use Lang.VM.IR;
 with Lang.VM.Code;
 with Lang.VM.Tagged_Word;
 with Lang.VM.Box_Header; use Lang.VM.Box_Header;
+with Lang.VM.Observation; use Lang.VM.Observation;
 with Lang.VM.Platform;
 with System;
 with Interfaces.C;
@@ -379,8 +380,9 @@ package body Lang.VM.Machine is
                      when Op_Jmp =>
                         Pc := Ins.Target;
 
-                     when Op_Call =>
-                        P.Frames (D).Pc := Pc;
+                      when Op_Call =>
+                         P.Frames (D).Pc := Pc;
+                         Record_Call (Natural'Max (P.Assigned_Thread, 1));
                         if Ins.Builtin /= VC.Bi_None then
                            Run_Builtin (M, P, Base, Ins);
                         else
@@ -430,8 +432,9 @@ package body Lang.VM.Machine is
                            S := P.Stack;
                            Pc := Fr.Pc;
                         end if;
-                     when Op_Call_Indirect =>
-                        P.Frames (D).Pc := Pc;
+                      when Op_Call_Indirect =>
+                         P.Frames (D).Pc := Pc;
+                         Record_Call (Natural'Max (P.Assigned_Thread, 1));
                         declare
                            W        : constant TW := S (Base + Ins.Src1);
                            O        : constant Natural := Obj_Slot (P, W);

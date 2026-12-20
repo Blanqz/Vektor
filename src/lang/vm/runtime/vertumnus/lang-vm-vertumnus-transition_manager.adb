@@ -132,22 +132,22 @@ package body Lang.VM.Vertumnus.Transition_Manager is
          Protocol := Proto_DrainThenSwitch;
       end if;
 
+      M.Transition_Protocol := Protocol_Class'Pos (Protocol);
+
       if Protocol = Proto_Handshake or else Protocol = Proto_Safepoint then
          Arm_Shadow_Barrier (M, 0, 0, Lang.VM.Tagged_Word.Make_Small_Int (0));
       end if;
 
       if Protocol = Proto_Handshake then
-         M.Transition_Protocol := Protocol_Class'Pos (Protocol);
          for P of M.Owned loop
             if P /= null then
                Set_Handshake_Deadline (P, Now + 10000);
             end if;
          end loop;
       elsif Protocol = Proto_DrainThenSwitch then
-          M.Transition_Pending := True;
-          M.Transition_Target  := Id;
-          M.Transition_Protocol := Protocol_Class'Pos (Protocol);
-       else
+           M.Transition_Pending := True;
+           M.Transition_Target  := Id;
+        else
          M.Shared.Policy.Set (Policy.Table (Id));
       end if;
    end Prepare_Transition;

@@ -329,6 +329,7 @@ package body Lang.VM.Vertumnus.Policy_Controller is
       Transition_Manager.Complete_Transition (M, Best, Proto);
       C.Active := Best;
       C.Candidate := Best;
+      C.Trial_Protocol := Transition_Manager.Protocol_Class'Pos (Proto);
       C.Mode := State.Mode_Trial;
       C.Predicted := Best_Pred;
       C.Pred_From_History := C.Hist_N (Best) > 0;

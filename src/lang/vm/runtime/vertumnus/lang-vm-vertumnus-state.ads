@@ -24,6 +24,7 @@ package Lang.VM.Vertumnus.State is
       Known_Good      : Policy.Id_Range := 0;
       Previous_Good   : Policy.Id_Range := 0;
       Candidate       : Policy.Id_Range := 0;
+      Trial_Protocol  : Natural := 0;
 
       Acc             : Observation.Accumulator;
       Acc_Started     : Boolean := False;
@@ -44,6 +45,7 @@ package Lang.VM.Vertumnus.State is
       Steady_Sq       : Long_Float := 0.0;
       Trial_Windows   : Natural := 0;      
       Trial_Total     : Natural := 0;       
+      J_N             : Natural := 0;
       J_Sum           : Long_Float := 0.0;
       J_Sq            : Long_Float := 0.0;
       Trial_Terms     : Observation.Terms;  
@@ -54,7 +56,9 @@ package Lang.VM.Vertumnus.State is
       -- window that follows it.
       Side_Cand       : Boolean := True;   
       Block_Sum       : Observation.Terms;  
+      Block_N         : Natural := 0;
       Cand_Block      : Observation.Terms;  
+      Cand_Valid      : Boolean := False;
       Pred_From_History : Boolean := False;
 
       Hist_N          : State.Id_Counts := (others => 0);

@@ -22,9 +22,11 @@ package body Lang.VM.Vertumnus.Reversal is
                                   Reason : String; Epoch : Natural)
    is
       Proto : Transition_Manager.Protocol_Class;
+      Rec_Proto : Transition_Manager.Protocol_Class;
    begin
       Transition_Manager.Prepare_Transition (M, 0, Proto);
       Transition_Manager.Complete_Transition (M, 0, Proto);
+      Rec_Proto := (if C.Trial_Protocol /= 0 then Transition_Manager.Protocol_Class'Val (C.Trial_Protocol) else Proto);
       C.Active := 0;
       C.Known_Good := 0;
       C.Mode := State.Mode_Conservative;
@@ -32,7 +34,7 @@ package body Lang.VM.Vertumnus.Reversal is
       C.Conservative := True;
       C.Pending_Tag := True;
       Write (Dec_Critical, C.Windows, Epoch, Policy.Profile_Name (C.Profile), 0, 0,
-             "fallback", Transition_Manager.Protocol_Name (Proto), 0.0, 0.0, 0.0,
+             "fallback", Transition_Manager.Protocol_Name (Rec_Proto), 0.0, 0.0, 0.0,
              "conservative", Reason);
       Ada.Text_IO.Put_Line (Ada.Text_IO.Standard_Error,
         "vertumnus: critical: " & Reason & "; adaptation suspended, baseline policy in force");
@@ -44,6 +46,7 @@ package body Lang.VM.Vertumnus.Reversal is
    is
       Cand  : constant Policy.Id_Range := C.Candidate;
       Proto : Transition_Manager.Protocol_Class;
+      Rec_Proto : Transition_Manager.Protocol_Class;
       Fault : constant Boolean := C.Fault_Reversal;
    begin
       C.Fault_Reversal := False;
@@ -54,6 +57,7 @@ package body Lang.VM.Vertumnus.Reversal is
 
       Transition_Manager.Prepare_Transition (M, C.Known_Good, Proto);
       Transition_Manager.Complete_Transition (M, C.Known_Good, Proto);
+      Rec_Proto := (if C.Trial_Protocol /= 0 then Transition_Manager.Protocol_Class'Val (C.Trial_Protocol) else Proto);
       C.Active := C.Known_Good;
       C.Mode := State.Mode_Normal;
       C.Pending_Tag := True;
@@ -70,7 +74,7 @@ package body Lang.VM.Vertumnus.Reversal is
       end if;
 
       Write (Dec_Reverse, C.Windows, Epoch, Policy.Profile_Name (C.Profile),
-             Cand, C.Known_Good, Trigger_Name (Trigger), Transition_Manager.Protocol_Name (Proto),
+             Cand, C.Known_Good, Trigger_Name (Trigger), Transition_Manager.Protocol_Name (Rec_Proto),
              J_Mean, J_Se, C.Predicted, "reverted", "reversal to the known-good policy");
 
       if C.Reverts (Cand) >= Policy.Retire_After and then not C.Retired (Cand) then
