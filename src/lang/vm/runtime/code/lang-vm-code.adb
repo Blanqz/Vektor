@@ -13,7 +13,7 @@ package body Lang.VM.Code is
    pragma Import (C, C_Set_Owner, "jitstore_set_owner");
 
    function New_Jit_Slot return Jit_Slot_Access is
-      S : constant Jit_Slot_Access := new Jit_Slot'(Native => C_Slot_New, Alt => System.Null_Address);
+      S : constant Jit_Slot_Access := new Jit_Slot'(Native => C_Slot_New, Alt => System.Null_Address, Tier => 0);
    begin
       C_Set_Owner (S.Native, S.all'Address);
       return S;

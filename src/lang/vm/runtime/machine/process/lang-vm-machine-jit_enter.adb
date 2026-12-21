@@ -70,7 +70,7 @@ begin
       Extent := Natural'Max (1, Natural'Max (CF.Frame_Size, Prefix + Captures + Ins.Args_Count));
       P.Frames (D).Pc := Idx + 2;
       Push_Frame (M, P, Callee, Extent, Ins.Has_Dest, Ins.Dest, New_Base);
-      if Lang.VM.Jit.Alternate then
+      if CF.Jit.Tier /= 0 then
          Slot := CF.Jit.Alt;
       else
          Slot := CF.Jit.Native;

@@ -61,10 +61,15 @@ package Lang.VM.Jit is
 
    function Report return String;
 
-   function Set_Backend (Name : String) return Boolean;
+   procedure Select_Tier (Slot : in out Lang.VM.Code.Jit_Slot_Access;
+                          Call_Count : Natural;
+                          Backedge_Count : Natural;
+                          Inst_Count : Natural);
 
-   function Backend_Name return String;
+   function Set_Tier (Slot : in out Lang.VM.Code.Jit_Slot_Access;
+                      Name : String) return Boolean;
 
-   function Alternate return Boolean;
+   function Tier_Name (Tier : Natural) return String;
 
+   function Is_Adaptive (Slot : Lang.VM.Code.Jit_Slot_Access) return Boolean;
 end Lang.VM.Jit;

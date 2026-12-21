@@ -157,36 +157,52 @@ package body Lang.VM.Jit is
    pragma Import (C, C_Alt_Install_Objects, "jitalt_install_objects");
 
    procedure C_Alt_Install_Calls (Enter   : System.Address;
-                                  Leave   : System.Address;
-                                  Resume  : System.Address;
-                                  Func_Ref : System.Address);
+                                   Leave   : System.Address;
+                                   Resume  : System.Address;
+                                   Func_Ref : System.Address);
    pragma Import (C, C_Alt_Install_Calls, "jitalt_install_calls");
 
    procedure C_Alt_Set_Backend (Backend : Interfaces.C.int);
    pragma Import (C, C_Alt_Set_Backend, "jitalt_set_backend");
 
-   Alt_Backend : Natural := 0;
-
    function Count_Cold (Slot : Lang.VM.Code.Jit_Slot_Access; Threshold : Natural) return Boolean is
    begin
       return C_Count_Cold (Slot.Native, Interfaces.C.unsigned (Threshold)) /= 0;
-   end Count_Cold;
+    end Count_Cold;
 
    function Count_Call (Slot : Lang.VM.Code.Jit_Slot_Access; Start : Natural) return Boolean is
    begin
-      if Alt_Backend /= 0 then
-         return False;
-      end if;
       return C_Count_Call (Slot.Native, Interfaces.Integer_64 (Start)) /= 0;
    end Count_Call;
 
    function Is_Compiled (Slot : Lang.VM.Code.Jit_Slot_Access) return Boolean is
    begin
-      if Alt_Backend /= 0 then
+      if Slot.Tier = 0 then
+         return C_State (Slot.Native) = JITSTORE_Compiled;
+      else
          return C_Alt_Load (Slot.Alt'Address) /= System.Null_Address;
       end if;
-      return C_State (Slot.Native) = JITSTORE_Compiled;
    end Is_Compiled;
+
+   procedure Select_Tier (Slot : in out Lang.VM.Code.Jit_Slot_Access;
+                          Call_Count : Natural;
+                          Backedge_Count : Natural;
+                          Inst_Count : Natural) is
+   begin
+      if Call_Count < 10 then
+         Slot.Tier := 2;
+      elsif Backedge_Count > 100 then
+         Slot.Tier := 6;
+      elsif Call_Count > 1000 and Inst_Count > 50 then
+         Slot.Tier := 3;
+      elsif Call_Count > 500 then
+         Slot.Tier := 4;
+      elsif Inst_Count > 100 then
+         Slot.Tier := 1;
+      else
+         Slot.Tier := 0;
+      end if;
+   end Select_Tier;
 
    procedure Compile (Slot : Lang.VM.Code.Jit_Slot_Access; Code : Lang.VM.Code.Code_Access) is
       N  : constant Natural := Code.all'Length;
@@ -304,7 +320,7 @@ package body Lang.VM.Jit is
                   Put (I, JOp_Object, Sp => Sp);
 
                when Op_Self =>
-                  if Alt_Backend /= 0 then
+                  if Slot.Tier /= 0 then
                      Put (I, JOp_Object, Sp => Sp);
                   else
                      Put (I, JOp_Self, Dst => Interfaces.Integer_64 (Ins.Dest), Sp => Sp);
@@ -313,19 +329,19 @@ package body Lang.VM.Jit is
                when Op_Receive | Op_FfiCall =>
                   Put (I, JOp_Deopt, Sp => Sp);
 
-               when Op_Call | Op_Call_Indirect | Op_DynCall =>
-                  if Ins.Op = Op_Call and then Ins.Builtin = Lang.VM.Code.Bi_Len
-                    and then Ins.Args_Count >= 1 and then Alt_Backend = 0
-                  then
-                     Put (I, JOp_Len, Dst => Interfaces.Integer_64 (Ins.Dest),
-                          Src2  => Interfaces.Integer_64 (Ins.Args_First), Cmp => 1,
-                          Has_F => (if Ins.Has_Dest then 1 else 0), Sp => Sp);
-                  elsif Ins.Op = Op_Call and then Ins.Builtin = Lang.VM.Code.Bi_Int_To_String
-                    and then Ins.Args_Count >= 1 and then Alt_Backend = 0
-                  then
-                     Put (I, JOp_To_String, Dst => Interfaces.Integer_64 (Ins.Dest),
-                          Src2  => Interfaces.Integer_64 (Ins.Args_First), Cmp => 1,
-                          Has_F => (if Ins.Has_Dest then 1 else 0), Sp => Sp);
+                when Op_Call | Op_Call_Indirect | Op_DynCall =>
+                   if Ins.Op = Op_Call and then Ins.Builtin = Lang.VM.Code.Bi_Len
+                     and then Ins.Args_Count >= 1 and then Slot.Tier = 0
+                   then
+                      Put (I, JOp_Len, Dst => Interfaces.Integer_64 (Ins.Dest),
+                           Src2  => Interfaces.Integer_64 (Ins.Args_First), Cmp => 1,
+                           Has_F => (if Ins.Has_Dest then 1 else 0), Sp => Sp);
+                   elsif Ins.Op = Op_Call and then Ins.Builtin = Lang.VM.Code.Bi_Int_To_String
+                     and then Ins.Args_Count >= 1 and then Slot.Tier = 0
+                   then
+                      Put (I, JOp_To_String, Dst => Interfaces.Integer_64 (Ins.Dest),
+                           Src2  => Interfaces.Integer_64 (Ins.Args_First), Cmp => 1,
+                           Has_F => (if Ins.Has_Dest then 1 else 0), Sp => Sp);
                   elsif Ins.Op = Op_Call and then Ins.Builtin /= Lang.VM.Code.Bi_None then
                      Put (I, JOp_Call, Imm => 1, Sp => Sp);
                   elsif Ins.Op = Op_Call then
@@ -352,15 +368,15 @@ package body Lang.VM.Jit is
 
       if not Ok then
          Free_Words (W);
-         if Alt_Backend = 0 then
+         if Slot.Tier = 0 then
             C_Reject (Slot.Native);
          end if;
          return;
       end if;
 
-      if Alt_Backend /= 0 then
+      if Slot.Tier /= 0 then
          C_Alt_Publish (Slot.Alt'Address,
-                        C_Alt_Compile (Interfaces.C.int (Alt_Backend), W.all'Address,
+                        C_Alt_Compile (Interfaces.C.int (Slot.Tier), W.all'Address,
                                        Interfaces.C.size_t (N)));
          Free_Words (W);
          return;
@@ -379,40 +395,43 @@ package body Lang.VM.Jit is
       Tier : Interfaces.C.int;
       pragma Unreferenced (Tier);
    begin
-      if Alt_Backend /= 0 then
+      if Slot.Tier /= 0 then
          return;
       end if;
       Tier := C_Promote (Slot.Native);
    end Promote;
 
-   function Set_Backend (Name : String) return Boolean is
+   function Set_Tier (Slot : in out Lang.VM.Code.Jit_Slot_Access;
+                      Name : String) return Boolean is
    begin
       if Name = "tiered" then
-         Alt_Backend := 0;
+         Slot.Tier := 0;
       elsif Name = "template" then
-         Alt_Backend := 1;
+         Slot.Tier := 1;
       elsif Name = "lazy" then
-         Alt_Backend := 2;
+         Slot.Tier := 2;
       elsif Name = "method" then
-         Alt_Backend := 3;
+         Slot.Tier := 3;
       elsif Name = "normal" then
-         Alt_Backend := 4;
+         Slot.Tier := 4;
       elsif Name = "pre" then
-         Alt_Backend := 5;
+         Slot.Tier := 5;
       elsif Name = "osr" then
-         Alt_Backend := 6;
+         Slot.Tier := 6;
       else
          return False;
       end if;
-      C_Alt_Set_Backend (Interfaces.C.int (Alt_Backend));
       return True;
-   end Set_Backend;
+   end Set_Tier;
 
-   function Alternate return Boolean is (Alt_Backend /= 0);
-
-   function Backend_Name return String is
+   function Is_Adaptive (Slot : Lang.VM.Code.Jit_Slot_Access) return Boolean is
    begin
-      case Alt_Backend is
+      return Slot.Tier /= 0;
+   end Is_Adaptive;
+
+   function Tier_Name (Tier : Natural) return String is
+   begin
+      case Tier is
          when 0 => return "tiered";
          when 1 => return "template";
          when 2 => return "lazy";
@@ -421,7 +440,7 @@ package body Lang.VM.Jit is
          when 5 => return "pre";
          when others => return "osr";
       end case;
-   end Backend_Name;
+   end Tier_Name;
 
    procedure Install_Runtime (Make_Float  : System.Address;
                               Unbox_Float : System.Address)
@@ -450,15 +469,15 @@ package body Lang.VM.Jit is
       Out_W : aliased Interfaces.Unsigned_64 := 0;
       RC    : Interfaces.C.int;
    begin
-      if Alt_Backend /= 0 then
-         RC := C_Alt_Run (Interfaces.C.int (Alt_Backend), C_Alt_Load (Slot.Alt'Address), Regs,
+      if Slot.Tier /= 0 then
+         RC := C_Alt_Run (Interfaces.C.int (Slot.Tier), C_Alt_Load (Slot.Alt'Address), Regs,
                           Out_W'Address, Ctx'Address);
          if RC /= C_Returned then
             RC := 1;
          end if;
       else
          RC := C_Run (Slot.Native, Interfaces.C.unsigned (Worker), Regs,
-                      Out_W'Address, Ctx'Address);
+                     Out_W'Address, Ctx'Address);
       end if;
       if RC = JIT_Not_Run then
          raise Program_Error with "compiled function has no published code";

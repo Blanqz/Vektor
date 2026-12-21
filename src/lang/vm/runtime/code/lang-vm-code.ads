@@ -57,7 +57,8 @@ package Lang.VM.Code is
    type Jit_Slot is record
       Native : System.Address := System.Null_Address;
       Alt    : System.Address := System.Null_Address;
-   end record;
+      Tier   : Natural := 0;
+    end record;
    type Jit_Slot_Access is access Jit_Slot;
 
    type Func_Code is record
