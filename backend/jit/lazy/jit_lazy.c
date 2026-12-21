@@ -34,17 +34,22 @@ static void lazy_store_release(void *handle)
     free(c);
 }
 
-#if defined(__x86_64__) && (defined(__linux__) || defined(_WIN32))
-#  define JIT_SUPPORTED 1
-#  ifdef _WIN32
-#    include <windows.h>
-#  else
-#    include <sys/mman.h>
-#    include <unistd.h>
-#  endif
+#if defined(__x86_64__) && (defined(__linux__) || defined(_WIN32) || defined(__APPLE__) || defined(__FreeBSD__) || defined(__OpenBSD__) || defined(__NetBSD__) || defined(__DragonFly__))
+#   define JIT_SUPPORTED 1
+#   ifdef _WIN32
+#     include <windows.h>
+#   else
+#     include <sys/mman.h>
+#     include <unistd.h>
+#   endif
+#elif defined(__aarch64__) || defined(__arm__) || defined(__riscv)
+#   define JIT_SUPPORTED 0   
 #else
-#  define JIT_SUPPORTED 0
+#   define JIT_SUPPORTED 0
 #endif
+
+#if defined(__x86_64__)
+
 
 typedef struct {
     uint8_t *data;
@@ -1108,3 +1113,5 @@ void lazyjit_release(void *handle)
     lazyjit_release_locked(handle);
     jitcache_unlock(&lz_lock);
 }
+
+#endif /* defined(__x86_64__) */
