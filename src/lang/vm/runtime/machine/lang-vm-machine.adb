@@ -12,6 +12,8 @@ with Ada.Unchecked_Conversion;
 with Lang.VM.Allocator; use Lang.VM.Allocator;
 with Lang.VM.Jit_Runtime;
 with Lang.VM.Jit;
+with Lang.VM.Specialization;
+use type Lang.VM.Specialization.Kernel_Status;
 use type Lang.VM.Jit.Outcome;
 with System.Storage_Elements;
 with Interfaces;            use Interfaces;
@@ -812,6 +814,7 @@ package body Lang.VM.Machine is
          M.Shared.Gate.Compile (Fn.Jit, Fn.Code);
       end if;
    end Back_Edge;
+   pragma Inline (Back_Edge);
 
    procedure Run_Slice (M : in out Machine; P : Process_Access) is
       D    : Natural;
@@ -822,8 +825,12 @@ package body Lang.VM.Machine is
       Pc   : Natural;
       Just_Deopted : Boolean := False;
       Granted : Natural := 0;
+      Kernel_Fast : Boolean := False;  
    begin
       M.Current := P;
+      if Lang.VM.Specialization.Enabled then
+         Lang.VM.Specialization.Note_Slice;
+      end if;
       begin
          if M.Verify_Roots and then P.Assigned_Thread /= M.Worker_Id then
             M.Shared.Console.Put_Line ("verify: slice of a process owned by another worker"
@@ -853,6 +860,9 @@ package body Lang.VM.Machine is
             P.Reductions := P.Reductions - 1;
 
             if Pc > Fn.Code.all'Length then
+               if Lang.VM.Specialization.Enabled then
+                  Lang.VM.Specialization.Note_Return (D);
+               end if;
                P.Sp := Base;
                P.Depth := D - 1;
                if P.Depth = 0 then
@@ -987,19 +997,43 @@ package body Lang.VM.Machine is
                         end;
 
                      when Op_Add_Int =>
-                        S (Base + Ins.Dest) := Make_Int (M, P,
-                          Checked_Add (Unbox_Int (P, S (Base + Ins.Src1)),
-                                       Unbox_Int (P, S (Base + Ins.Src2))));
+                        if Ins.Fast and then Is_Small_Int (S (Base + Ins.Src1))
+                          and then Is_Small_Int (S (Base + Ins.Src2))
+                        then
+                           S (Base + Ins.Dest) := Make_Int (M, P,
+                             Checked_Add (Unbox_Small_Int (S (Base + Ins.Src1)),
+                                          Unbox_Small_Int (S (Base + Ins.Src2))));
+                        else
+                           S (Base + Ins.Dest) := Make_Int (M, P,
+                             Checked_Add (Unbox_Int (P, S (Base + Ins.Src1)),
+                                          Unbox_Int (P, S (Base + Ins.Src2))));
+                        end if;
 
                      when Op_Sub_Int =>
-                        S (Base + Ins.Dest) := Make_Int (M, P,
-                          Checked_Sub (Unbox_Int (P, S (Base + Ins.Src1)),
-                                       Unbox_Int (P, S (Base + Ins.Src2))));
+                        if Ins.Fast and then Is_Small_Int (S (Base + Ins.Src1))
+                          and then Is_Small_Int (S (Base + Ins.Src2))
+                        then
+                           S (Base + Ins.Dest) := Make_Int (M, P,
+                             Checked_Sub (Unbox_Small_Int (S (Base + Ins.Src1)),
+                                          Unbox_Small_Int (S (Base + Ins.Src2))));
+                        else
+                           S (Base + Ins.Dest) := Make_Int (M, P,
+                             Checked_Sub (Unbox_Int (P, S (Base + Ins.Src1)),
+                                          Unbox_Int (P, S (Base + Ins.Src2))));
+                        end if;
 
                      when Op_Mul_Int =>
-                        S (Base + Ins.Dest) := Make_Int (M, P,
-                          Checked_Mul (Unbox_Int (P, S (Base + Ins.Src1)),
-                                       Unbox_Int (P, S (Base + Ins.Src2))));
+                        if Ins.Fast and then Is_Small_Int (S (Base + Ins.Src1))
+                          and then Is_Small_Int (S (Base + Ins.Src2))
+                        then
+                           S (Base + Ins.Dest) := Make_Int (M, P,
+                             Checked_Mul (Unbox_Small_Int (S (Base + Ins.Src1)),
+                                          Unbox_Small_Int (S (Base + Ins.Src2))));
+                        else
+                           S (Base + Ins.Dest) := Make_Int (M, P,
+                             Checked_Mul (Unbox_Int (P, S (Base + Ins.Src1)),
+                                          Unbox_Int (P, S (Base + Ins.Src2))));
+                        end if;
 
                      when Op_Add_Float =>
                         S (Base + Ins.Dest) := Make_Float (M, P,
@@ -1043,7 +1077,21 @@ package body Lang.VM.Machine is
                            WB : constant TW := S (Base + Ins.Src2);
                            R  : Boolean := False;
                         begin
-                           if Is_Int_Like (P, WA) and then Is_Int_Like (P, WB) then
+                           if Ins.Fast and then Is_Small_Int (WA) and then Is_Small_Int (WB) then
+                              declare
+                                 A : constant Integer_64 := Unbox_Small_Int (WA);
+                                 B : constant Integer_64 := Unbox_Small_Int (WB);
+                              begin
+                                 case Ins.Cmp is
+                                    when Cmp_Eq => R := A = B;
+                                    when Cmp_Ne => R := A /= B;
+                                    when Cmp_Lt => R := A < B;
+                                    when Cmp_Le => R := A <= B;
+                                    when Cmp_Gt => R := A > B;
+                                    when Cmp_Ge => R := A >= B;
+                                 end case;
+                              end;
+                           elsif Is_Int_Like (P, WA) and then Is_Int_Like (P, WB) then
                               declare
                                  A : constant Integer_64 := Unbox_Int (P, WA);
                                  B : constant Integer_64 := Unbox_Int (P, WB);
@@ -1112,34 +1160,110 @@ package body Lang.VM.Machine is
                         Pc := Ins.Target;
 
                      when Op_Call =>
+                        Kernel_Fast := False;
                         P.Frames (D).Pc := Pc;
                         if Ins.Builtin /= VC.Bi_None then
                            Run_Builtin (M, P, Base, Ins);
                         else
                            declare
-                              Callee   : constant Natural := Ins.Callee;
-                              Extent   : constant Natural :=
-                                Natural'Max (M.Prog.Funcs (Callee).Frame_Size, Ins.Args_Count);
-                              New_Base : Natural;
+                              Callee    : Natural := Ins.Callee;
+                              Extent    : Natural;
+                              New_Base  : Natural;
+                              Kernel_Done : Boolean := False;
+                              Timed     : Boolean := False;
                            begin
+                              if Lang.VM.Specialization.Enabled
+                                and then Lang.VM.Specialization.Observing (M.Prog, Callee)
+                              then
+                                 declare
+                                    Small : Boolean := True;
+                                 begin
+                                    for A in 1 .. Ins.Args_Count loop
+                                       if not Is_Small_Int
+                                         (P.Stack (Base + M.Prog.Args (Ins.Args_First + A - 1)))
+                                       then
+                                          Small := False;
+                                          exit;
+                                       end if;
+                                    end loop;
+                                    Lang.VM.Specialization.Note_Call
+                                      (M.Prog, Callee, Ins.Args_Count, Small, Callee, Timed);
+                                 end;
+                              end if;
+                              Extent := Natural'Max (M.Prog.Funcs (Callee).Frame_Size, Ins.Args_Count);
                               P.Frames (D).Pc := Pc;
-                              Push_Frame (M, P, Callee, Extent, Ins.Has_Dest, Ins.Dest, New_Base);
-                              for A in 1 .. Ins.Args_Count loop
-                                 P.Stack (New_Base + A - 1) :=
-                                   P.Stack (Base + M.Prog.Args (Ins.Args_First + A - 1));
-                              end loop;
+                              if Lang.VM.Specialization.Enabled and then P.Lim_Deny = 0
+                                and then Lang.VM.Specialization.Kernel_Ready (Callee)
+                              then
+                                 declare
+                                    Args   : Lang.VM.Specialization.Arg_Array := (others => 0);
+                                    Status : Lang.VM.Specialization.Kernel_Status;
+                                    Rv     : Interfaces.Integer_64 := 0;
+                                    Rb     : Boolean := False;
+                                    Resume : Natural := 0;
+                                    Cause  : Lang.VM.Specialization.Deopt_Cause;
+                                 begin
+                                    for A in 1 .. Ins.Args_Count loop
+                                       Args (A - 1) := Unbox_Small_Int
+                                         (P.Stack (Base + M.Prog.Args (Ins.Args_First + A - 1)));
+                                    end loop;
+                                    Lang.VM.Specialization.Run_Kernel
+                                      (Callee, M.Prog.Funcs (Callee).Frame_Size,
+                                       M.Prog.Funcs (Callee).Code, Args, Ins.Args_Count,
+                                       P.Reductions, P.GC_Pending, Status, Rv, Rb, Resume, Cause);
+                                    Lang.VM.Specialization.Note_Kernel (Callee, Cause);
+                                    if Status = Lang.VM.Specialization.Kernel_Returned then
+                                       if Ins.Has_Dest then
+                                          S (Base + Ins.Dest) :=
+                                            (if Rb then Make_Bool (Rv /= 0) else Make_Small_Int (Rv));
+                                       end if;
+                                       Kernel_Fast := True;
+                                    else
+                                       Push_Frame (M, P, Callee, Extent, Ins.Has_Dest, Ins.Dest, New_Base);
+                                       for R in 0 .. Extent - 1 loop
+                                          case Lang.VM.Specialization.Reg_Kind_Of (R) is
+                                             when Lang.VM.Specialization.Reg_Undef =>
+                                                null;
+                                             when Lang.VM.Specialization.Reg_Int =>
+                                                P.Stack (New_Base + R) := Make_Small_Int
+                                                  (Lang.VM.Specialization.Reg_Int_Of (R));
+                                             when Lang.VM.Specialization.Reg_Bool =>
+                                                P.Stack (New_Base + R) := Make_Bool
+                                                  (Lang.VM.Specialization.Reg_Int_Of (R) /= 0);
+                                          end case;
+                                       end loop;
+                                       P.Frames (P.Depth).Pc := Resume;
+                                    end if;
+                                    Kernel_Done := True;
+                                 end;
+                              end if;
+                              if not Kernel_Done then
+                                 Push_Frame (M, P, Callee, Extent, Ins.Has_Dest, Ins.Dest, New_Base);
+                                 for A in 1 .. Ins.Args_Count loop
+                                    P.Stack (New_Base + A - 1) :=
+                                      P.Stack (Base + M.Prog.Args (Ins.Args_First + A - 1));
+                                 end loop;
+                                 if Timed then
+                                    Lang.VM.Specialization.Start_Sample (P.Depth);
+                                 end if;
+                              end if;
                            end;
                         end if;
-                        D := P.Depth;
-                        if D > 0 then
-                           Fr := P.Frames (D);
-                           Fn := M.Prog.Funcs (Fr.Func);
-                           Base := Fr.Base;
-                           S := P.Stack;
-                           Pc := Fr.Pc;
+                        if not Kernel_Fast then
+                           D := P.Depth;
+                           if D > 0 then
+                              Fr := P.Frames (D);
+                              Fn := M.Prog.Funcs (Fr.Func);
+                              Base := Fr.Base;
+                              S := P.Stack;
+                              Pc := Fr.Pc;
+                           end if;
                         end if;
 
                      when Op_Ret =>
+                        if Lang.VM.Specialization.Enabled then
+                           Lang.VM.Specialization.Note_Return (D);
+                        end if;
                         declare
                            RetVal : constant TW :=
                              (if Ins.Has_Src1 then S (Base + Ins.Src1) else Zero);

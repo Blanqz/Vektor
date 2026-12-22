@@ -92,7 +92,7 @@ JitStoreSlot *jitstore_slot_new_fn(JitStoreCompileFn compile_fn,
 
         atomic_store(&s->versions, base);
         atomic_store(&s->cur, base);
-        atomic_store(&s->state, JITSTORE_COMPILED);
+        atomic_store(&s->state, JITSTORE_COLD);
         atomic_store(&s->tier, 1);
         atomic_store(&s->n_versions, 1);
         atomic_store(&s->n_active, 1);
@@ -313,11 +313,16 @@ int jitstore_add_version(JitStoreSlot *s, void *handle, int tier,
         return -1;
     }
 
-    if (is_baseline) {
-        JitStoreVersion *old_cur = atomic_load(&s->cur);
-        if (old_cur && old_cur->version_id == JITSTORE_BASELINE_VERSION_ID) {
-            atomic_store(&old_cur->lifecycle, JSV_RETIRED);
+    /* a version is published as current when it's the baseline, or when the slot still holds
+       only its placeholder baseline. */
+    JitStoreVersion *cur = atomic_load(&s->cur);
+    int publish = is_baseline ||
+                  (cur && cur->version_id == JITSTORE_BASELINE_VERSION_ID && cur->handle == NULL);
+    if (publish) {
+        if (cur && cur->version_id == JITSTORE_BASELINE_VERSION_ID) {
+            atomic_store(&cur->lifecycle, JSV_RETIRED);
         }
+        atomic_store(&v->lifecycle, JSV_ACTIVE);
         atomic_store(&s->cur, v);
         atomic_store(&s->state, JITSTORE_COMPILED);
         atomic_store(&s->tier, tier);
@@ -325,7 +330,9 @@ int jitstore_add_version(JitStoreSlot *s, void *handle, int tier,
 
     version_list_append(s, v);
     atomic_fetch_add(&s->n_versions, 1);
-    n_compiles++;
+    if (tier == 1) {
+        n_compiles++;
+    }
 
     jitstore_evict_if_needed(s);
     return 0;

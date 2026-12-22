@@ -49,6 +49,7 @@ package Lang.VM.Code is
       Recv_Pattern : Natural := 0;
       Recv_Guard   : Natural := 0;
       Safepoint    : Boolean := False;
+      Fast         : Boolean := False;
    end record;
 
    type Code_Array is array (Positive range <>) of Code_Instr;

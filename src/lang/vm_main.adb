@@ -11,6 +11,7 @@ with Lang.VM.Vertumnus;
 with Lang.VM.Vertumnus.Policy;
 with Lang.VM.Tagged_Word; use Lang.VM.Tagged_Word;
 with Lang.VM.Scheduler;
+with Lang.VM.Specialization;
 
 procedure VM_Main is
    F : File_Type;
@@ -20,6 +21,8 @@ procedure VM_Main is
    Gc_Stress : Natural := 0;
    Verify : Boolean := False;
    Thread_Count : Natural := 1;
+   Specialize : Boolean := False;    --specialize
+   Spec_Stats : Boolean := False;    --spec-stats
    Serial_Workers : Boolean := False;
    Stats : Boolean := False;
    Gc_Report : Boolean := False;
@@ -197,6 +200,12 @@ begin
             end if;
             Jit_Threshold := Natural'Value (Ada.Command_Line.Argument (I + 1));
             I := I + 2;
+         elsif Arg = "--specialize" then
+            Specialize := True;
+            I := I + 1;
+         elsif Arg = "--spec-stats" then
+            Spec_Stats := True;
+            I := I + 1;
          elsif Arg = "--no-jit" then
             Jit_Threshold := 0;
             I := I + 1;
@@ -299,6 +308,15 @@ begin
           Lang.VM.Vertumnus.Inject_Fault (To_String (Vertumnus_Fault));
        end if;
        Mach.Modu := M;
+      if Specialize then
+         if Thread_Count /= 1 then
+            Put_Line (Standard_Error, "usage: --specialize needs --threads 1");
+            Ada.Command_Line.Set_Exit_Status (Ada.Command_Line.Failure);
+            return;
+         end if;
+         Lang.VM.Specialization.Enabled := True;
+         Mach.Jit_Threshold := 0;
+      end if;
       Run (Mach, "main", Thread_Count);
       if Mach.Shared.Registry.Violations > 0 then
          -- A limit ended a process (phase 8): reported already; the run is a failure.
@@ -321,6 +339,9 @@ begin
        if Stats then
          Put_Line (Standard_Error, "stats: processes=" & Natural'Image (Mach.Shared.Registry.Count)
                    & " migrations=" & Natural'Image (Mach.Shared.Registry.Migrations));
+      end if;
+      if Spec_Stats then
+         Put (Standard_Error, Lang.VM.Specialization.Report);
       end if;
       P := Mach.Shared.Registry.Lookup (1);
       if R = Make_None then

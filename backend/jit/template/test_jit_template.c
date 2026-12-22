@@ -378,7 +378,7 @@ static void test_bridge_round_trip(void)
         return;
     }
     uint64_t regs[8] = {0}, out[2] = {0};
-    int64_t  ctx[2] = {100000, 0};
+    int64_t  ctx[3] = {100000, 0, 0};   /* reductions, gc_pending, start */
     int      rc     = vkjit_run(h, regs, out, ctx);
     CHECK(rc == JIT_RETURNED && unbox(out[0]) == 4950,
           "bridge: rc=%d sum=%lld",
