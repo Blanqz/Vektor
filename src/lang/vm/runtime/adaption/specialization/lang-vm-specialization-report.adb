@@ -21,7 +21,7 @@ begin
             & " state=" & State_Of (Profiles (I))
             & " arity=" & Img (Profiles (I).Arity)
             & " observed=" & Img (Profiles (I).Calls)
-            & " small=" & Img (Profiles (I).Small_Calls)
+             & " stable=" & Img (Profiles (I).Stable_Calls)
             & " spec=" & Img (Profiles (I).Spec_Index)
             & " spec_calls=" & Img (Profiles (I).Spec_Calls)
             & " guard_failures=" & Img (Profiles (I).Spec_Fail)

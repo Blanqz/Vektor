@@ -1,7 +1,11 @@
 with Interfaces;
 with Lang.VM.Code;
+with Lang.VM.Machine;
+with Lang.VM.Tagged_Word;
 
 package Lang.VM.Specialization is
+
+   subtype Word is Lang.VM.Tagged_Word.Tagged_Word;
 
    --  set by the VM when --specialize is given.
    Enabled : Boolean := False;
@@ -16,7 +20,7 @@ package Lang.VM.Specialization is
    Sample_Every        : constant := 16;
    Benefit_Samples     : constant := 64;
 
-   type Arg_Array is array (0 .. Max_Arity - 1) of Interfaces.Integer_64;
+   type Arg_Array is array (0 .. Max_Arity - 1) of Word;
 
    type Stats is record
       Installed      : Natural := 0;
@@ -34,7 +38,7 @@ package Lang.VM.Specialization is
 
    type Deopt_Cause is (Cause_None, Cause_Budget, Cause_Control, Cause_Type, Cause_Range);
 
-   type Reg_Kind is (Reg_Undef, Reg_Int, Reg_Bool);
+   type Reg_Kind is (Reg_Undef, Reg_Int, Reg_Bool, Reg_Imm, Reg_Heap, Reg_Box);
 
    function Observing (Prog : Lang.VM.Code.Program; Callee : Natural) return Boolean;
    pragma Inline (Observing);
@@ -42,7 +46,7 @@ package Lang.VM.Specialization is
    procedure Note_Call (Prog      : in out Lang.VM.Code.Program;
                         Callee    : Natural;
                         Arity     : Natural;
-                        All_Small : Boolean;
+                        Args      : Arg_Array;
                         Target    : out Natural;
                         Timed     : out Boolean);
 
@@ -56,20 +60,21 @@ package Lang.VM.Specialization is
    function Kernel_Ready (Index : Natural) return Boolean;
 
    procedure Run_Kernel (Index       : Natural;
-                         Frame_Size  : Natural;
-                         Code        : Lang.VM.Code.Code_Access;
-                         Args        : Arg_Array;
-                         Arity       : Natural;
-                         Reductions  : in out Natural;
-                         Gc_Pending  : Boolean;
-                         Status      : out Kernel_Status;
-                         Ret_Value   : out Interfaces.Integer_64;
-                         Ret_Is_Bool : out Boolean;
-                         Resume_Pc   : out Natural;
-                         Cause       : out Deopt_Cause);
+                          Frame_Size  : Natural;
+                          Code        : Lang.VM.Code.Code_Access;
+                          Args        : Arg_Array;
+                          Arity       : Natural;
+                          Reductions  : in out Natural;
+                          M           : in out Lang.VM.Machine.Machine;
+                          P           : Lang.VM.Machine.Process_Access;
+                          Status      : out Kernel_Status;
+                           Ret_Value   : out Word;
+                          Ret_Is_Bool : out Boolean;
+                          Resume_Pc   : out Natural;
+                          Cause       : out Deopt_Cause);
 
    function Reg_Kind_Of (R : Natural) return Reg_Kind;
-   function Reg_Int_Of (R : Natural) return Interfaces.Integer_64;
+   function Reg_Value_Of (R : Natural) return Word;
 
    procedure Note_Kernel (Index : Natural; Cause : Deopt_Cause);
 

@@ -2,7 +2,12 @@ with Ada.Real_Time;
 with Ada.Strings.Fixed;
 with Ada.Strings.Unbounded;
 with Interfaces;
+use Interfaces;
+with Lang.VM.Allocator;
 with Lang.VM.IR;
+with Lang.VM.Machine;
+with Lang.VM.Tagged_Word;  use Lang.VM.Tagged_Word;
+with Lang.VM.Text;
 with Lang.VM.Transformation;
 
 package body Lang.VM.Specialization is
@@ -22,9 +27,11 @@ package body Lang.VM.Specialization is
                         Capacity, Legality, Guard_Failures_Too_High,
                         Assumptions_Too_High, Not_Kernel, Negative_Benefit);
 
+   type Arg_Kind_Array is array (0 .. Max_Arity - 1) of Reg_Kind;
+
    type Profile is record
       Calls        : Natural := 0;   
-      Small_Calls  : Natural := 0;   
+      Stable_Calls : Natural := 0;   
       Arity        : Natural := 0;   
       Mixed        : Boolean := False;
       Spec_Index   : Natural := 0;   
@@ -42,6 +49,7 @@ package body Lang.VM.Specialization is
       Guard        : Lang.VM.Transformation.Guard_Id := 0;
       Closed       : Boolean := False; 
       Reason       : Reason_Kind := None;
+      Arg_Kinds    : Arg_Kind_Array := (others => Reg_Undef);
    end record;
 
    type Profile_Array is array (1 .. Max_Tracked_Funcs) of Profile;
@@ -56,7 +64,7 @@ package body Lang.VM.Specialization is
      (others => 0);
 
    Kind_Of : array (0 .. Max_Kernel_Regs - 1) of Reg_Kind := (others => Reg_Undef);
-   Val_Of  : array (0 .. Max_Kernel_Regs - 1) of Interfaces.Integer_64 := (others => 0);
+   Val_Of  : array (0 .. Max_Kernel_Regs - 1) of Word := (others => Make_Small_Int (0));
 
    Slice_Serial : Natural := 0;
    Kernel_Calls : Natural := 0;
@@ -85,10 +93,34 @@ package body Lang.VM.Specialization is
       return V >= Small_Min and then V <= Small_Max;
    end Is_Small;
 
+   function Classify (W : Word) return Reg_Kind is
+   begin
+      case Tag_Of (W) is
+         when Tag_Int =>
+            return Reg_Int;
+         when Tag_Imm =>
+            declare
+               P : constant Interfaces.Unsigned_64 := Shift_Right (To_Raw (W), 3);
+            begin
+               if P = 0 or else P = 1 then
+                  return Reg_Bool;
+               else
+                  return Reg_Imm;
+               end if;
+            end;
+         when Tag_Heap =>
+            return Reg_Heap;
+         when others =>
+            return Reg_Box;
+      end case;
+   end Classify;
+   pragma Inline (Classify);
+
    function Is_Eligible (I : Code_Instr) return Boolean is
    begin
       return I.Op = Lang.VM.IR.Op_Add_Int or else I.Op = Lang.VM.IR.Op_Sub_Int
-        or else I.Op = Lang.VM.IR.Op_Mul_Int or else I.Op = Lang.VM.IR.Op_Icmp;
+        or else I.Op = Lang.VM.IR.Op_Mul_Int or else I.Op = Lang.VM.IR.Op_Div_Int
+        or else I.Op = Lang.VM.IR.Op_Mod_Int or else I.Op = Lang.VM.IR.Op_Icmp;
    end Is_Eligible;
 
    function Kernel_Eligible (Body_Copy : Code_Array; Frame_Size : Natural;
@@ -187,7 +219,7 @@ package body Lang.VM.Specialization is
    procedure Note_Call (Prog      : in out Lang.VM.Code.Program;
                         Callee    : Natural;
                         Arity     : Natural;
-                        All_Small : Boolean;
+                        Args      : Arg_Array;
                         Target    : out Natural;
                         Timed     : out Boolean) is separate;
    pragma Inline (Note_Call);
@@ -213,25 +245,29 @@ package body Lang.VM.Specialization is
    end Reg_Kind_Of;
    pragma Inline (Reg_Kind_Of);
 
-   function Reg_Int_Of (R : Natural) return Interfaces.Integer_64 is
+   function Reg_Value_Of (R : Natural) return Word is
    begin
+      if R >= Max_Kernel_Regs then
+         return Make_Small_Int (0);
+      end if;
       return Val_Of (R);
-   end Reg_Int_Of;
-   pragma Inline (Reg_Int_Of);
+   end Reg_Value_Of;
+   pragma Inline (Reg_Value_Of);
 
 
    procedure Run_Kernel (Index       : Natural;
-                         Frame_Size  : Natural;
-                         Code        : Lang.VM.Code.Code_Access;
-                         Args        : Arg_Array;
-                         Arity       : Natural;
-                         Reductions  : in out Natural;
-                         Gc_Pending  : Boolean;
-                         Status      : out Kernel_Status;
-                         Ret_Value   : out Interfaces.Integer_64;
-                         Ret_Is_Bool : out Boolean;
-                         Resume_Pc   : out Natural;
-                         Cause       : out Deopt_Cause)
+                          Frame_Size  : Natural;
+                          Code        : Lang.VM.Code.Code_Access;
+                          Args        : Arg_Array;
+                          Arity       : Natural;
+                          Reductions  : in out Natural;
+                          M           : in out Lang.VM.Machine.Machine;
+                          P           : Lang.VM.Machine.Process_Access;
+                          Status      : out Kernel_Status;
+                           Ret_Value   : out Word;
+                          Ret_Is_Bool : out Boolean;
+                          Resume_Pc   : out Natural;
+                          Cause       : out Deopt_Cause)
    is separate;
    pragma Inline (Run_Kernel);
 

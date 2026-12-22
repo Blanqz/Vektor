@@ -22,14 +22,31 @@ begin
                then
                   return False;
                end if;
+            when Lang.VM.IR.Op_Const_Bool | Lang.VM.IR.Op_Const_None =>
+               if Ins.Dest >= Frame_Size then
+                  return False;
+               end if;
             when Lang.VM.IR.Op_Move =>
                if Ins.Dest >= Frame_Size or else Ins.Src1 >= Frame_Size then
                   return False;
                end if;
             when Lang.VM.IR.Op_Add_Int | Lang.VM.IR.Op_Sub_Int | Lang.VM.IR.Op_Mul_Int
-               | Lang.VM.IR.Op_Icmp =>
+               | Lang.VM.IR.Op_Div_Int | Lang.VM.IR.Op_Mod_Int | Lang.VM.IR.Op_Icmp =>
                if Ins.Dest >= Frame_Size or else Ins.Src1 >= Frame_Size
                  or else Ins.Src2 >= Frame_Size
+               then
+                  return False;
+               end if;
+            when Lang.VM.IR.Op_New =>
+               if Ins.Dest >= Frame_Size or else Ins.Args_Count = 0
+                 or else Ins.Args_Count > Frame_Size
+               then
+                  return False;
+               end if;
+            when Lang.VM.IR.Op_FieldGet | Lang.VM.IR.Op_FieldSet =>
+               if (Lang.VM.IR.Op_FieldGet = Ins.Op and then (not Ins.Has_Dest or else Ins.Dest >= Frame_Size))
+                 or else Ins.Src1 >= Frame_Size
+                 or else (Lang.VM.IR.Op_FieldSet = Ins.Op and then Ins.Src2 >= Frame_Size)
                then
                   return False;
                end if;

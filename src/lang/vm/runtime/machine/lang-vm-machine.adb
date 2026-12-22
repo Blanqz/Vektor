@@ -1216,66 +1216,70 @@ package body Lang.VM.Machine is
                                 and then Lang.VM.Specialization.Observing (M.Prog, Callee)
                               then
                                  declare
-                                    Small : Boolean := True;
+                                    SArgs : Lang.VM.Specialization.Arg_Array
+                                       := (others => Make_Small_Int (0));
                                  begin
                                     for A in 1 .. Ins.Args_Count loop
-                                       if not Is_Small_Int
-                                         (P.Stack (Base + M.Prog.Args (Ins.Args_First + A - 1)))
-                                       then
-                                          Small := False;
-                                          exit;
-                                       end if;
+                                       SArgs (A - 1) :=
+                                         P.Stack (Base + M.Prog.Args (Ins.Args_First + A - 1));
                                     end loop;
                                     Lang.VM.Specialization.Note_Call
-                                      (M.Prog, Callee, Ins.Args_Count, Small, Callee, Timed);
+                                      (M.Prog, Callee, Ins.Args_Count, SArgs, Callee, Timed);
                                  end;
-                              end if;
-                              Extent := Natural'Max (M.Prog.Funcs (Callee).Frame_Size, Ins.Args_Count);
-                              P.Frames (D).Pc := Pc;
-                              if Lang.VM.Specialization.Enabled and then P.Lim_Deny = 0
-                                and then Lang.VM.Specialization.Kernel_Ready (Callee)
-                              then
+                               end if;
+                               Extent := Natural'Max (M.Prog.Funcs (Callee).Frame_Size, Ins.Args_Count);
+                               P.Frames (D).Pc := Pc;
+                               if Lang.VM.Specialization.Enabled and then P.Lim_Deny = 0
+                                 and then Lang.VM.Specialization.Kernel_Ready (Callee)
+                               then
                                  declare
-                                    Args   : Lang.VM.Specialization.Arg_Array := (others => 0);
-                                    Status : Lang.VM.Specialization.Kernel_Status;
-                                    Rv     : Interfaces.Integer_64 := 0;
-                                    Rb     : Boolean := False;
-                                    Resume : Natural := 0;
-                                    Cause  : Lang.VM.Specialization.Deopt_Cause;
-                                 begin
-                                    for A in 1 .. Ins.Args_Count loop
-                                       Args (A - 1) := Unbox_Small_Int
-                                         (P.Stack (Base + M.Prog.Args (Ins.Args_First + A - 1)));
-                                    end loop;
-                                    Lang.VM.Specialization.Run_Kernel
-                                      (Callee, M.Prog.Funcs (Callee).Frame_Size,
-                                       M.Prog.Funcs (Callee).Code, Args, Ins.Args_Count,
-                                       P.Reductions, P.GC_Pending, Status, Rv, Rb, Resume, Cause);
-                                    Lang.VM.Specialization.Note_Kernel (Callee, Cause);
-                                    if Status = Lang.VM.Specialization.Kernel_Returned then
-                                       if Ins.Has_Dest then
-                                          S (Base + Ins.Dest) :=
-                                            (if Rb then Make_Bool (Rv /= 0) else Make_Small_Int (Rv));
-                                       end if;
-                                       Kernel_Fast := True;
-                                    else
-                                       Push_Frame (M, P, Callee, Extent, Ins.Has_Dest, Ins.Dest, New_Base);
-                                       for R in 0 .. Extent - 1 loop
-                                          case Lang.VM.Specialization.Reg_Kind_Of (R) is
-                                             when Lang.VM.Specialization.Reg_Undef =>
-                                                null;
-                                             when Lang.VM.Specialization.Reg_Int =>
-                                                P.Stack (New_Base + R) := Make_Small_Int
-                                                  (Lang.VM.Specialization.Reg_Int_Of (R));
-                                             when Lang.VM.Specialization.Reg_Bool =>
-                                                P.Stack (New_Base + R) := Make_Bool
-                                                  (Lang.VM.Specialization.Reg_Int_Of (R) /= 0);
-                                          end case;
-                                       end loop;
-                                       P.Frames (P.Depth).Pc := Resume;
-                                    end if;
-                                    Kernel_Done := True;
-                                 end;
+                                    Args   : Lang.VM.Specialization.Arg_Array
+                                       := (others => Make_Small_Int (0));
+                                     Status : Lang.VM.Specialization.Kernel_Status;
+                                     Rv     : TW := Make_Small_Int (0);
+                                     Rb     : Boolean := False;
+                                     Resume : Natural := 0;
+                                     Cause  : Lang.VM.Specialization.Deopt_Cause;
+                                  begin
+                                     for A in 1 .. Ins.Args_Count loop
+                                        Args (A - 1) :=
+                                          P.Stack (Base + M.Prog.Args (Ins.Args_First + A - 1));
+                                     end loop;
+                                     Lang.VM.Specialization.Run_Kernel
+                                       (Callee, M.Prog.Funcs (Callee).Frame_Size,
+                                        M.Prog.Funcs (Callee).Code, Args, Ins.Args_Count,
+                                        P.Reductions, M, P, Status, Rv, Rb, Resume, Cause);
+                                     Lang.VM.Specialization.Note_Kernel (Callee, Cause);
+                                     if Status = Lang.VM.Specialization.Kernel_Returned then
+                                        if Ins.Has_Dest then
+                                           S (Base + Ins.Dest) := Rv;
+                                        end if;
+                                        Kernel_Fast := True;
+                                     else
+                                        Push_Frame (M, P, Callee, Extent, Ins.Has_Dest, Ins.Dest, New_Base);
+                                        for R in 0 .. Extent - 1 loop
+                                           case Lang.VM.Specialization.Reg_Kind_Of (R) is
+                                              when Lang.VM.Specialization.Reg_Undef =>
+                                                 null;
+                                              when Lang.VM.Specialization.Reg_Int =>
+                                                 P.Stack (New_Base + R) := Make_Small_Int
+                                                   (Unbox_Small_Int
+                                                     (Lang.VM.Specialization.Reg_Value_Of (R)));
+                                              when Lang.VM.Specialization.Reg_Bool =>
+                                                 P.Stack (New_Base + R) := Make_Bool
+                                                   (Unbox_Bool
+                                                     (Lang.VM.Specialization.Reg_Value_Of (R)));
+                                              when Lang.VM.Specialization.Reg_Imm
+                                                 | Lang.VM.Specialization.Reg_Heap
+                                                 | Lang.VM.Specialization.Reg_Box =>
+                                                 P.Stack (New_Base + R) :=
+                                                   Lang.VM.Specialization.Reg_Value_Of (R);
+                                           end case;
+                                        end loop;
+                                        P.Frames (P.Depth).Pc := Resume;
+                                     end if;
+                                     Kernel_Done := True;
+                                  end;
                               end if;
                               if not Kernel_Done then
                                  Push_Frame (M, P, Callee, Extent, Ins.Has_Dest, Ins.Dest, New_Base);
