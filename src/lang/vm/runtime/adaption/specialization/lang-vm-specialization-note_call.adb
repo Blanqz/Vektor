@@ -42,7 +42,6 @@ begin
          end if;
          return;
       end if;
-
       Pr.Calls := Sat_Inc (Pr.Calls);
       if Pr.Calls = 1 then
          Pr.Arity := Arity;

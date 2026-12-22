@@ -33,6 +33,7 @@ package Lang.VM.Vertumnus.State is
       Observe         : Boolean := False;   
       Prev            : Observation.Summary;
       Have_Prev       : Boolean := False;
+      Phase_Cooldown  : Natural := 0;
 
       Windows         : Natural := 0;       
       Ref             : Observation.Terms;  

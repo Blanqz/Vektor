@@ -422,6 +422,46 @@ package body Lang.VM.Machine is
    function Str_Ptr (Slot : Natural) return TW is
      (Make_Heap_Ptr (Unsigned_64 (Slot) * 16));
 
+   function Take_Fields (M : in out Machine; N : Natural) return Value_Array_Access is
+   begin
+      if N in 1 .. Field_Pool_Max and then M.Fields_Pool /= null
+        and then M.Fields_Pool.Count (N) > 0
+      then
+         declare
+            Top : constant Natural := M.Fields_Pool.Count (N);
+            F   : constant Value_Array_Access := M.Fields_Pool.Items (N, Top);
+         begin
+            M.Fields_Pool.Items (N, Top) := null;
+            M.Fields_Pool.Count (N) := Top - 1;
+            return F;
+         end;
+      end if;
+      return new Value_Array (1 .. N);
+   end Take_Fields;
+
+   procedure Recycle_Fields (M : in out Machine; A : in out Value_Array_Access) is
+   begin
+      if A = null then
+         return;
+      end if;
+      declare
+         N : constant Natural := A.all'Length;
+      begin
+         if N in 1 .. Field_Pool_Max then
+            if M.Fields_Pool = null then
+               M.Fields_Pool := new Field_Pool_Type;
+            end if;
+            if M.Fields_Pool.Count (N) < Field_Pool_Depth then
+               M.Fields_Pool.Count (N) := M.Fields_Pool.Count (N) + 1;
+               M.Fields_Pool.Items (N, M.Fields_Pool.Count (N)) := A;
+               A := null;
+               return;
+            end if;
+         end if;
+      end;
+      Free_Values (A);
+   end Recycle_Fields;
+
    function Obj_Ptr (Slot : Natural) return TW is
      (Make_Heap_Ptr (Unsigned_64 (Slot) * 16 + 8));
 
@@ -986,7 +1026,7 @@ package body Lang.VM.Machine is
                            Count  : constant Natural := 1 + Ins.Args_Count;
                            F      : Value_Array_Access := new Value_Array (1 .. Count);
                         begin
-                           Lang.VM.Text.Assign (Obj_At (P, Slot).Type_Name, "Closure");
+                           Obj_At (P, Slot).Type_Name := Lang.VM.Text.Closure_Name;
                            Obj_At (P, Slot).Count := Count;
                            F (1) := Make_Small_Int (Integer_64 (Ins.Callee));
                            for A in 1 .. Ins.Args_Count loop
@@ -1409,7 +1449,7 @@ package body Lang.VM.Machine is
                         declare
                            Slot : constant Natural := Alloc_Obj (M, P);
                            N    : constant Natural := Ins.Args_Count;
-                           F    : constant Value_Array_Access := new Value_Array (1 .. N);
+                           F    : constant Value_Array_Access := Take_Fields (M, N);
                         begin
                            for I in 1 .. N loop
                               F (I) := S (Base + M.Prog.Args (Ins.Args_First + I - 1));
@@ -1417,7 +1457,7 @@ package body Lang.VM.Machine is
                            Obj_At (P, Slot).Fields := F;
                            Obj_At (P, Slot).Count := N;
                            Obj_At (P, Slot).Drop := M.Prog.Drops (Ins.Str);
-                           Lang.VM.Text.Assign (Obj_At (P, Slot).Type_Name, To_String (M.Prog.Strings (Ins.Str)));
+                           Obj_At (P, Slot).Type_Name := M.Prog.Name_Handles (Ins.Str);
                            S (Base + Ins.Dest) := Obj_Ptr (Slot);
                         end;
 

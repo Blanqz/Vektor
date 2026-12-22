@@ -3,7 +3,7 @@ with Lang.VM.Code;
 
 package Lang.VM.Specialization is
 
-   --  set by the VM when --specialize is given. 
+   --  set by the VM when --specialize is given.
    Enabled : Boolean := False;
 
    Max_Tracked_Funcs   : constant := 1024;
@@ -13,7 +13,6 @@ package Lang.VM.Specialization is
    Guard_Fail_Pct      : constant := 10;
    Max_Specializations : constant := 16;
    Max_Kernel_Regs     : constant := 256;
-
    Sample_Every        : constant := 16;
    Benefit_Samples     : constant := 64;
 

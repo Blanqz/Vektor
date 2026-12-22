@@ -6,6 +6,10 @@ package Lang.VM.Text is
 
    function Make (S : String) return Handle;
 
+   function Make_Immortal (S : String) return Handle;
+
+   function Closure_Name return Handle;
+
    procedure Assign (H : in out Handle; S : String);
 
    procedure Release (H : in out Handle);
@@ -21,7 +25,8 @@ package Lang.VM.Text is
 private
 
    type Buffer (Len : Natural) is record
-      Data : String (1 .. Len);
+      Data      : String (1 .. Len);
+      Immortal  : Boolean := False;
    end record;
 
    type Buffer_Access is access Buffer;

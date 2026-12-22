@@ -184,6 +184,7 @@ begin
    end if;
    Kernel_Body (Frame_Size, Code, Args, Arity, Reductions, Gc_Pending, Status, Ret_Value,
                 Ret_Is_Bool, Resume_Pc, Cause);
+
    if Sampled and then Status = Kernel_Returned then
       Record_Sample (Kernel_Owner (Index), Kernel => True,
                      Elapsed => Ns (Ada.Real_Time."-" (Ada.Real_Time.Clock, T0)));

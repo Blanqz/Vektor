@@ -1,13 +1,18 @@
 with Lang.VM.Gc_Policy;
 separate (Lang.VM.Allocator)
    function Alloc_Obj (M : in out Lang.VM.Machine.Machine; P : Process_Access) return Natural is
+      Min_Obj_Interval : constant Natural := 0;
       S : Natural;
    begin
       if P.Obj_Free_Top = 0 then
          Grow_Obj (P);
-         P.GC_Pending := True;
+         if P.Allocs_Since_GC >= Min_Obj_Interval then
+            P.GC_Pending := True;
+         end if;
       end if;
-      if Lang.VM.Gc_Policy.Low (P.Obj_Free_Top, P.Obj_Cap, M.Params.Free_Shift) then
+      if Lang.VM.Gc_Policy.Low (P.Obj_Free_Top, P.Obj_Cap, M.Params.Free_Shift)
+        and then P.Allocs_Since_GC >= Min_Obj_Interval
+      then
          P.GC_Pending := True;
       end if;
       S := P.Obj_Free (P.Obj_Free_Top);

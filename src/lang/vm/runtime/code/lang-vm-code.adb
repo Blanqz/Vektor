@@ -402,8 +402,10 @@ package body Lang.VM.Code is
       end loop;
 
       Result.Strings := new String_Array (1 .. Natural (Str_Vec.Length (Strs)));
+      Result.Name_Handles := new Handle_Array (1 .. Natural (Str_Vec.Length (Strs)));
       for I in 1 .. Natural (Str_Vec.Length (Strs)) loop
          Result.Strings (I) := Strs (I);
+         Result.Name_Handles (I) := Lang.VM.Text.Make_Immortal (To_String (Strs (I)));
       end loop;
 
       Result.Args := new Natural_Array (1 .. Natural (Nat_Vec.Length (Pool)));

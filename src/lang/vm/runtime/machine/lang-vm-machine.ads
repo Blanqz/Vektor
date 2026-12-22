@@ -107,7 +107,7 @@ package Lang.VM.Machine is
       Remembered : Boolean := False;
       Fwd       : Natural := 0;
    end record;
-   Obj_Chunk_Size : constant := 2;
+   Obj_Chunk_Size : constant := 64;
    type Obj_Chunk is array (1 .. Obj_Chunk_Size) of aliased Obj_Entry;
    type Obj_Chunk_Access is access Obj_Chunk;
    package Obj_Chunk_Vectors is new Ada.Containers.Vectors (Positive, Obj_Chunk_Access);
@@ -442,7 +442,18 @@ package Lang.VM.Machine is
    end record;
    type Shared_Access is access all Shared_Object;
 
+   Field_Pool_Max   : constant := 4;
+   Field_Pool_Depth : constant := 512;
+   type Pool_Counts is array (1 .. Field_Pool_Max) of Natural;
+   type Pool_Items is array (1 .. Field_Pool_Max, 1 .. Field_Pool_Depth) of Value_Array_Access;
+   type Field_Pool_Type is record
+      Count : Pool_Counts := (others => 0);
+      Items : Pool_Items := (others => (others => null));
+   end record;
+   type Field_Pool_Access is access Field_Pool_Type;
+
    type Machine is record
+      Fields_Pool : Field_Pool_Access := null;
        Modu      : Ir_Module;
        Prog      : Lang.VM.Code.Program;
        Compiled  : Boolean := False;
@@ -535,6 +546,9 @@ package Lang.VM.Machine is
    function Box_At (P : Process_Access; I : Natural) return access Box_Entry;
 
    procedure Free_Values is new Ada.Unchecked_Deallocation (Value_Array, Value_Array_Access);
+
+   function Take_Fields (M : in out Machine; N : Natural) return Value_Array_Access;
+   procedure Recycle_Fields (M : in out Machine; A : in out Value_Array_Access);
    procedure Free_Natural_Array is new Ada.Unchecked_Deallocation (VC.Natural_Array, VC.Natural_Array_Access);
    procedure Free_Frames is new Ada.Unchecked_Deallocation (Frame_Array, Frame_Array_Access);
    procedure Free_Index is new Ada.Unchecked_Deallocation (Index_Array, Index_Array_Access);

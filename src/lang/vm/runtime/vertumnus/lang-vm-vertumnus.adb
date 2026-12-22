@@ -51,9 +51,15 @@ package body Lang.VM.Vertumnus is
                Ctl.Wall_Ns := Ctl.Wall_Ns + Wall_Ns;
                Ctl.Windows := Ctl.Windows + 1;
                declare
-                  Phase : constant Boolean := Ctl.Have_Prev and then Observation.Phase_Changed (Ctl.Prev, Sum);
+                  Phase : constant Boolean := Ctl.Have_Prev and then Ctl.Phase_Cooldown = 0
+                    and then Observation.Phase_Changed (Ctl.Prev, Sum);
                begin
                   Decision_Record.Write_Window (Ctl.Windows, M.Shared.Policy.Epoch, Ctl.Active, Sum, Phase);
+                  if Phase then
+                     Ctl.Phase_Cooldown := 1;
+                  elsif Ctl.Phase_Cooldown > 0 then
+                     Ctl.Phase_Cooldown := Ctl.Phase_Cooldown - 1;
+                  end if;
                end;
                Ctl.Prev := Sum;
                Ctl.Have_Prev := True;

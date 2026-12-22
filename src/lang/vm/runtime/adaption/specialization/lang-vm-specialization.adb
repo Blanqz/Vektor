@@ -40,7 +40,7 @@ package body Lang.VM.Specialization is
       G_Min        : Long_Long_Integer := Long_Long_Integer'Last;
       Transform    : Lang.VM.Transformation.Transformation_Id := 0;
       Guard        : Lang.VM.Transformation.Guard_Id := 0;
-      Closed       : Boolean := False;  
+      Closed       : Boolean := False; 
       Reason       : Reason_Kind := None;
    end record;
 

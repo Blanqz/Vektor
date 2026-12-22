@@ -27,7 +27,7 @@ begin
             Obj_At (P, Slot).Fields := F;
             Obj_At (P, Slot).Count := N;
             Obj_At (P, Slot).Drop := M.Prog.Drops (Ins.Str);
-            Lang.VM.Text.Assign (Obj_At (P, Slot).Type_Name, To_String (M.Prog.Strings (Ins.Str)));
+            Obj_At (P, Slot).Type_Name := M.Prog.Name_Handles (Ins.Str);
             P.Stack (Base + Ins.Dest) := Obj_Ptr (Slot);
          end;
 

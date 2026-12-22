@@ -21,8 +21,8 @@ procedure VM_Main is
    Gc_Stress : Natural := 0;
    Verify : Boolean := False;
    Thread_Count : Natural := 1;
-   Specialize : Boolean := False;    --specialize
-   Spec_Stats : Boolean := False;    --spec-stats
+   Specialize : Boolean := False;   --specialize
+   Spec_Stats : Boolean := False;   --spec-stats
    Serial_Workers : Boolean := False;
    Stats : Boolean := False;
    Gc_Report : Boolean := False;

@@ -2,6 +2,7 @@ with Ada.Strings.Unbounded;
 with System;
 with Interfaces;
 with Lang.VM.IR; use Lang.VM.IR;
+with Lang.VM.Text;
 
 package Lang.VM.Code is
 
@@ -89,12 +90,16 @@ package Lang.VM.Code is
    type Call_Info_Array is array (Natural range <>) of Call_Info;
    type Call_Info_Array_Access is access Call_Info_Array;
 
+   type Handle_Array is array (Positive range <>) of Lang.VM.Text.Handle;
+   type Handle_Array_Access is access Handle_Array;
+
    type Program is record
-      Calls   : Call_Info_Array_Access := null;
-      Funcs   : Func_Array_Access := null;
-      Strings : String_Array_Access := null;
-      Args    : Natural_Array_Access := null;
-      Drops   : Natural_Array_Access := null;
+      Calls        : Call_Info_Array_Access := null;
+      Funcs        : Func_Array_Access := null;
+      Strings      : String_Array_Access := null;
+      Name_Handles : Handle_Array_Access := null;
+      Args         : Natural_Array_Access := null;
+      Drops        : Natural_Array_Access := null;
    end record;
 
    function Compile (M : Ir_Module) return Program;

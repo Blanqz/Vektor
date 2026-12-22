@@ -229,7 +229,7 @@ procedure Collect (M : in out Lang.VM.Machine.Machine; Only : Process_Access) is
                   Freed_Bytes := Freed_Bytes + Lang.VM.Gc_Policy.Obj_Bytes;
                   Obj_At (P, I).Count := 0;
                   Lang.VM.Text.Release (Obj_At (P, I).Type_Name);
-                  Free_Values (Obj_At (P, I).Fields);
+                  Recycle_Fields (M, Obj_At (P, I).Fields);
                   Obj_At (P, I).Fields := null;
                end if;
             end;

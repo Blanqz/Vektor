@@ -9,12 +9,27 @@ package body Lang.VM.Text is
       if S'Length = 0 then
          return null;
       end if;
-      return new Buffer'(Len => S'Length, Data => S);
+      return new Buffer'(Len => S'Length, Data => S, Immortal => False);
    end Make;
+
+   function Make_Immortal (S : String) return Handle is
+   begin
+      if S'Length = 0 then
+         return null;
+      end if;
+      return new Buffer'(Len => S'Length, Data => S, Immortal => True);
+   end Make_Immortal;
+
+   Closure_Handle : constant Handle := Make_Immortal ("Closure");
+
+   function Closure_Name return Handle is
+   begin
+      return Closure_Handle;
+   end Closure_Name;
 
    procedure Release (H : in out Handle) is
    begin
-      if H /= null then
+      if H /= null and then not H.Immortal then
          Free (H);
       end if;
    end Release;

@@ -8,7 +8,7 @@ function Jit_Func_Ref (M : in out Machine; P : Process_Access; Idx : Natural) re
    Count : constant Natural := 1 + Ins.Args_Count;
    F     : constant Value_Array_Access := new Value_Array (1 .. Count);
 begin
-   Lang.VM.Text.Assign (Obj_At (P, Slot).Type_Name, "Closure");
+   Obj_At (P, Slot).Type_Name := Lang.VM.Text.Closure_Name;
    Obj_At (P, Slot).Count := Count;
    F (1) := Make_Small_Int (Integer_64 (Ins.Callee));
    for A in 1 .. Ins.Args_Count loop
