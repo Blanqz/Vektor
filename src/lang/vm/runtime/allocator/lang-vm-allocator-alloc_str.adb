@@ -7,7 +7,9 @@ separate (Lang.VM.Allocator)
          Grow_Str (P);
          P.GC_Pending := True;
       end if;
-      if Lang.VM.Gc_Policy.Low (P.Str_Free_Top, P.Str_Cap, M.Params.Free_Shift) then
+      if Lang.VM.Gc_Policy.Low (P.Str_Free_Top, P.Str_Cap, M.Params.Free_Shift)
+        and then P.Allocs_Since_GC >= Natural'Max (64, P.Str_Cap / 8)
+      then
          P.GC_Pending := True;
       end if;
       S := P.Str_Free (P.Str_Free_Top);

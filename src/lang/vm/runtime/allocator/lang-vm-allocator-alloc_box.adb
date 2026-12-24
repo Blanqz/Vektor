@@ -7,7 +7,9 @@ separate (Lang.VM.Allocator)
          Grow_Box (P);
          P.GC_Pending := True;
       end if;
-      if Lang.VM.Gc_Policy.Low (P.Box_Free_Top, P.Box_Cap, M.Params.Free_Shift) then
+      if Lang.VM.Gc_Policy.Low (P.Box_Free_Top, P.Box_Cap, M.Params.Free_Shift)
+        and then P.Allocs_Since_GC >= Natural'Max (64, P.Box_Cap / 8)
+      then
          P.GC_Pending := True;
       end if;
       S := P.Box_Free (P.Box_Free_Top);

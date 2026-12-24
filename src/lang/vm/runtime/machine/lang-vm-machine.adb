@@ -780,6 +780,14 @@ package body Lang.VM.Machine is
                           P    : Process_Access;
                           Base : Natural;
                           Ins  : VC.Code_Instr) is separate;
+   procedure Run_Builtin_Atomic (M    : in out Machine;
+                          P    : Process_Access;
+                          Base : Natural;
+                          Ins  : VC.Code_Instr) is separate;
+   procedure Run_Builtin_Value (M    : in out Machine;
+                          P    : Process_Access;
+                          Base : Natural;
+                          Ins  : VC.Code_Instr) is separate;
    procedure Run_Builtin_Files (M    : in out Machine;
                           P    : Process_Access;
                           Base : Natural;

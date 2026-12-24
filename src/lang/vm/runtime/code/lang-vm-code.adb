@@ -58,6 +58,20 @@ package body Lang.VM.Code is
          return Bi_Float_To_String;
       elsif Name = "IO.eputs" or Name = "eputs" then
          return Bi_Err_Puts;
+      elsif Name = "Valkane.panic" or Name = "panic" then
+         return Bi_Panic;
+      elsif Name = "Atomic.load" then
+         return Bi_Atomic_Load;
+      elsif Name = "Atomic.store" then
+         return Bi_Atomic_Store;
+      elsif Name = "Atomic.add" then
+         return Bi_Atomic_Add;
+      elsif Name = "Atomic.cas" then
+         return Bi_Atomic_Cas;
+      elsif Name = "Value.hash" then
+         return Bi_Value_Hash;
+      elsif Name = "Value.same" then
+         return Bi_Value_Same;
       elsif Name = "IO.read_file" or Name = "read_file" then
          return Bi_Read_File;
       elsif Name = "Bit.and" or Name = "Bit_and" or Name = "and" then
@@ -172,6 +186,62 @@ package body Lang.VM.Code is
          return Bi_Net_Listen;
       elsif Name = "Net.accept" then
          return Bi_Net_Accept;
+      elsif Name = "Os.is_dir" then
+         return Bi_Os_Is_Dir;
+      elsif Name = "File.read" then
+         return Bi_File_Read;
+      elsif Name = "File.write" then
+         return Bi_File_Write;
+      elsif Name = "File.append" then
+         return Bi_File_Append;
+      elsif Name = "File.exists" then
+         return Bi_File_Exists;
+      elsif Name = "File.remove" then
+         return Bi_File_Remove;
+      elsif Name = "File.size" then
+         return Bi_File_Size;
+      elsif Name = "File.copy" then
+         return Bi_File_Copy;
+      elsif Name = "File.move" then
+         return Bi_File_Move;
+      elsif Name = "File.copy_overwrite" then
+         return Bi_File_Copy_Overwrite;
+      elsif Name = "File.copy_overwrite" then
+         return Bi_File_Copy_Overwrite;
+      elsif Name = "String.len" then
+         return Bi_String_Len;
+      elsif Name = "String.get" then
+         return Bi_String_Get;
+      elsif Name = "String.slice" then
+         return Bi_String_Slice;
+      elsif Name = "String.compare" then
+         return Bi_String_Compare;
+      elsif Name = "String.starts_with" then
+         return Bi_String_Starts_With;
+      elsif Name = "String.ends_with" then
+         return Bi_String_Ends_With;
+      elsif Name = "String.contains" then
+         return Bi_String_Contains;
+      elsif Name = "String.index_of" then
+         return Bi_String_Index_Of;
+      elsif Name = "String.last_index_of" then
+         return Bi_String_Last_Index_Of;
+      elsif Name = "String.to_upper" then
+         return Bi_String_Upper;
+      elsif Name = "String.to_lower" then
+         return Bi_String_Lower;
+      elsif Name = "String.trim" then
+         return Bi_String_Trim;
+      elsif Name = "String.trim_start" then
+         return Bi_String_Trim_Start;
+      elsif Name = "String.trim_end" then
+         return Bi_String_Trim_End;
+      elsif Name = "String.split" then
+         return Bi_String_Split;
+      elsif Name = "String.replace" then
+         return Bi_String_Replace;
+      elsif Name = "String.replace_first" then
+         return Bi_String_Replace_First;
       else
          return Bi_None;
       end if;

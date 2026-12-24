@@ -12,7 +12,8 @@ package Lang.VM.Code is
       Bi_List_Append, Bi_List_Get, Bi_List_Len, Bi_List_Pop, Bi_List_Set,
       Bi_String_Get, Bi_String_Slice, Bi_Read_Line, Bi_Read_Int,
       Bi_Bit_And, Bi_Bit_Or, Bi_Bit_Xor, Bi_Bit_Not, Bi_Bit_Shl, Bi_Bit_Shr, Bi_Float_From_Int,
-      Bi_Float_To_String, Bi_Err_Puts, Bi_Read_File, Bi_Text_Hash,
+      Bi_Float_To_String, Bi_Err_Puts, Bi_Panic, Bi_Atomic_Load, Bi_Atomic_Store,
+      Bi_Atomic_Add, Bi_Atomic_Cas, Bi_Value_Hash, Bi_Value_Same, Bi_Read_File, Bi_Text_Hash,
       Bi_String_Compare, Bi_String_From_Code, Bi_String_Upper, Bi_String_Lower,
       Bi_Float_Parse, Bi_Float_Sqrt, Bi_Float_Exp, Bi_Float_Ln, Bi_Float_Sin,
       Bi_Float_Cos, Bi_Float_Tan, Bi_Float_Atan, Bi_Float_Floor, Bi_Float_Ceil,
@@ -21,6 +22,11 @@ package Lang.VM.Code is
       Bi_Os_Write_File, Bi_Os_File_Exists, Bi_Os_List_Dir, Bi_Os_Get_Env, Bi_Os_Cwd,
       Bi_Os_Remove_File, Bi_Os_Make_Dir, Bi_Os_Append_File, Bi_Os_Copy_File,
       Bi_Os_Move_File, Bi_Os_File_Size, Bi_Os_Is_Dir,
+      Bi_File_Read, Bi_File_Write, Bi_File_Append, Bi_File_Exists, Bi_File_Remove,
+      Bi_File_Size, Bi_File_Copy, Bi_File_Move, Bi_File_Copy_Overwrite,
+      Bi_String_Len, Bi_String_Starts_With, Bi_String_Ends_With, Bi_String_Contains,
+      Bi_String_Index_Of, Bi_String_Last_Index_Of, Bi_String_Trim, Bi_String_Trim_Start,
+      Bi_String_Trim_End, Bi_String_Split, Bi_String_Replace, Bi_String_Replace_First,
       Bi_Process_Spawn, Bi_Process_Send, Bi_Process_Try_Receive, Bi_Process_Receive, Bi_Process_Mail_Count,
       Bi_Net_Connect, Bi_Net_Send, Bi_Net_Recv, Bi_Net_Close, Bi_Net_Listen, Bi_Net_Accept);
 

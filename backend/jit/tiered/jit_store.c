@@ -11,7 +11,7 @@ static unsigned long long n_compiles   = 0;
 static unsigned long long n_promotions = 0;
 static unsigned long long n_retired    = 0;
 static unsigned long long n_reclaimed  = 0;
-static unsigned long long n_versions_created = 0;
+static _Atomic unsigned long long n_versions_created = 0;
 static unsigned long long n_versions_retired = 0;
 static int verify                    = 0;
 
@@ -64,7 +64,7 @@ JitStoreSlot *jitstore_slot_new_fn(JitStoreCompileFn compile_fn,
     s->owner = NULL;
     atomic_init(&s->n_versions, 0);
     atomic_init(&s->n_active, 0);
-    atomic_init(&s->global_next, NULL);
+    s->global_next = NULL;
 
     s->compile_fn = compile_fn;
     s->run_fn     = run_fn;

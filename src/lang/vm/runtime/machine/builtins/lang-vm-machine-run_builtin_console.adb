@@ -1,3 +1,4 @@
+with Ada.Command_Line;
 separate (Lang.VM.Machine)
    procedure Run_Builtin_Console (M    : in out Machine;
                           P    : Process_Access;
@@ -43,6 +44,18 @@ begin
                   end if;
             end;
 
+         when VC.Bi_Panic =>
+            declare
+               Msg : constant String :=
+                 (if Ins.Args_Count >= 1 and then Is_Heap_Pointer (Arg (1))
+                  then "panic: " & To_String (Chars_Of (P, Arg (1)))
+                  else "panic");
+            begin
+               M.Shared.Console.Put_Error_Line (Msg);
+               Ada.Command_Line.Set_Exit_Status (Ada.Command_Line.Failure);
+               P.Status := Proc_Dead;
+               P.Depth := 0;
+            end;
          when VC.Bi_Err_Puts =>
             if Ins.Args_Count >= 1 then
                declare

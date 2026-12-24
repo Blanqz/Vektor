@@ -56,6 +56,12 @@ separate (Lang.VM.Machine)
             Run_Builtin_Files (M, P, Base, Ins);
          when VC.Bi_Err_Puts =>
             Run_Builtin_Console (M, P, Base, Ins);
+         when VC.Bi_Panic =>
+            Run_Builtin_Console (M, P, Base, Ins);
+         when VC.Bi_Atomic_Load | VC.Bi_Atomic_Store | VC.Bi_Atomic_Add | VC.Bi_Atomic_Cas =>
+            Run_Builtin_Atomic (M, P, Base, Ins);
+         when VC.Bi_Value_Hash | VC.Bi_Value_Same =>
+            Run_Builtin_Value (M, P, Base, Ins);
          when VC.Bi_Float_To_String =>
             Run_Builtin_Text (M, P, Base, Ins);
          when VC.Bi_Bit_Shr =>
@@ -130,9 +136,34 @@ separate (Lang.VM.Machine)
             Run_Builtin_Files (M, P, Base, Ins);
          when VC.Bi_Os_File_Size =>
             Run_Builtin_Files (M, P, Base, Ins);
-         when VC.Bi_Os_Is_Dir =>
-            Run_Builtin_Files (M, P, Base, Ins);
-         when VC.Bi_None =>
-            Run_Builtin_Console (M, P, Base, Ins);
-      end case;
+          when VC.Bi_Os_Is_Dir =>
+             Run_Builtin_Files (M, P, Base, Ins);
+          when VC.Bi_File_Read | VC.Bi_File_Write | VC.Bi_File_Append |
+               VC.Bi_File_Exists | VC.Bi_File_Remove | VC.Bi_File_Size |
+               VC.Bi_File_Copy | VC.Bi_File_Move | VC.Bi_File_Copy_Overwrite =>
+             Run_Builtin_Files (M, P, Base, Ins);
+          when VC.Bi_String_Starts_With =>
+            Run_Builtin_Text (M, P, Base, Ins);
+         when VC.Bi_String_Ends_With =>
+            Run_Builtin_Text (M, P, Base, Ins);
+         when VC.Bi_String_Contains =>
+            Run_Builtin_Text (M, P, Base, Ins);
+         when VC.Bi_String_Index_Of =>
+            Run_Builtin_Text (M, P, Base, Ins);
+         when VC.Bi_String_Last_Index_Of =>
+            Run_Builtin_Text (M, P, Base, Ins);
+         when VC.Bi_String_Trim =>
+            Run_Builtin_Text (M, P, Base, Ins);
+         when VC.Bi_String_Trim_Start =>
+            Run_Builtin_Text (M, P, Base, Ins);
+         when VC.Bi_String_Trim_End =>
+            Run_Builtin_Text (M, P, Base, Ins);
+         when VC.Bi_String_Split =>
+            Run_Builtin_Text (M, P, Base, Ins);
+         when VC.Bi_String_Replace =>
+            Run_Builtin_Text (M, P, Base, Ins);
+         when VC.Bi_String_Replace_First =>
+            Run_Builtin_Text (M, P, Base, Ins);
+         when others => null;
+       end case;
    end Run_Builtin;

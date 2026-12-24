@@ -3,6 +3,9 @@
 
 #include <stdlib.h>
 #include <string.h>
+#if !defined(_WIN32)
+#include <sys/mman.h>
+#endif
 
 #if defined(_WIN32)
 #include <windows.h>

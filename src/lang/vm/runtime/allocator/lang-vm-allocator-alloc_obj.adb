@@ -1,7 +1,7 @@
 with Lang.VM.Gc_Policy;
 separate (Lang.VM.Allocator)
    function Alloc_Obj (M : in out Lang.VM.Machine.Machine; P : Process_Access) return Natural is
-      Min_Obj_Interval : constant Natural := 0;
+      Min_Obj_Interval : constant Natural := Natural'Max (64, P.Obj_Cap / 8);
       S : Natural;
    begin
       if P.Obj_Free_Top = 0 then
