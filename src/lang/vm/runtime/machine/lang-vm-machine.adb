@@ -888,12 +888,12 @@ package body Lang.VM.Machine is
             Set_Status (M, P, Proc_Dead);
             return;
          end if;
-         D    := P.Depth;
-         Fr   := P.Frames (D);
-         Fn   := M.Prog.Funcs (Fr.Func);
-         Base := Fr.Base;
-         S    := P.Stack;
-         Pc   := Fr.Pc;
+          D    := P.Depth;
+          Fr   := P.Frames (D);
+          Fn   := M.Prog.Funcs (Fr.Func);
+          Base := Fr.Base;
+          S    := P.Stack;
+          Pc   := Fr.Pc;
 
          Granted := P.Reductions;
          if P.Lim_Reductions = 0 and then P.Status = Proc_Runnable then
@@ -902,6 +902,7 @@ package body Lang.VM.Machine is
 
          while P.Status = Proc_Runnable and then P.Reductions > 0 and then P.Depth > 0 loop
             if P.Lim_Memory /= Natural'Last and then Heap_Entries (P) > P.Lim_Memory then
+               P.Frames (P.Depth).Pc := Pc;
                Violate (M, P, "memory");
                exit;
             end if;
@@ -915,17 +916,19 @@ package body Lang.VM.Machine is
                P.Depth := D - 1;
                if P.Depth = 0 then
                   Set_Status (M, P, Proc_Dead);
-               else
-                  D := P.Depth;
-                  Fr := P.Frames (D);
-                  Fn := M.Prog.Funcs (Fr.Func);
-                  Base := Fr.Base;
-                  S := P.Stack;
-                  Pc := Fr.Pc;
-               end if;
+                else
+                   D := P.Depth;
+                   Fr := P.Frames (D);
+                   Fn := M.Prog.Funcs (Fr.Func);
+                   Base := Fr.Base;
+                   S := P.Stack;
+                   Pc := Fr.Pc;
+                   Set_Frame_Dirty (P, D);
+                end if;
             elsif M.Jit_Threshold > 0 and then Fn.Jit /= null and then Lang.VM.Jit.Is_Compiled (Fn.Jit)
               and then not Just_Deopted and then not Interpreted_Only (P)
             then
+               P.Frames (P.Depth).Pc := Pc;
                P.Reductions := P.Reductions + 1;
                declare
                   Kind      : Lang.VM.Jit.Outcome;
@@ -954,6 +957,7 @@ package body Lang.VM.Machine is
                         Set_Status (M, P, Proc_Dead);
                      elsif Fr.Has_Ret then
                         P.Stack (P.Frames (P.Depth).Base + Fr.Ret_Dest) := RetVal;
+                        Set_Frame_Dirty (P, P.Depth);
                      end if;
                      if P.Depth > 0 then
                         D := P.Depth;
@@ -963,14 +967,15 @@ package body Lang.VM.Machine is
                         S := P.Stack;
                         Pc := Fr.Pc;
                      end if;
-                  elsif Resume_At = Lang.VM.Jit.Resumed_In_Frame then
-                     D := P.Depth;
-                     Fr := P.Frames (D);
-                     Fn := M.Prog.Funcs (Fr.Func);
-                     Base := Fr.Base;
-                     S := P.Stack;
-                     Pc := Fr.Pc;
-                     Just_Deopted := True;
+                   elsif Resume_At = Lang.VM.Jit.Resumed_In_Frame then
+                      D := P.Depth;
+                      Fr := P.Frames (D);
+                      Fn := M.Prog.Funcs (Fr.Func);
+                      Base := Fr.Base;
+                      S := P.Stack;
+                      Pc := Fr.Pc;
+                      Just_Deopted := True;
+                      Set_Frame_Dirty (P, D);
                   else
                      if M.Jit_Deopts and then Resume_At + 1 <= Fn.Code.all'Last then
                         Lang.VM.Jit.Count_Deopt (Fr.Func, Fn.Code.all (Resume_At + 1).Op'Image);
@@ -989,17 +994,159 @@ package body Lang.VM.Machine is
                end if;
                Just_Deopted := False;
                declare
-                  Ins : VC.Code_Instr renames Fn.Code.all (Pc);
+                  Ins  : VC.Code_Instr renames Fn.Code.all (Pc);
+                  Done : Boolean;
                begin
                   Pc := Pc + 1;
 
                   if P.Lim_Deny /= 0 and then Is_Denied (Ins.Op, P.Lim_Deny) then
+                     Pc := Pc - 1;
+                     P.Frames (P.Depth).Pc := Pc;
                      Violate (M, P, "denied operation " & Deny_Name (Ins.Op));
                      exit;
                   end if;
 
                   if Ins.Safepoint and then P.GC_Pending then
+                     P.Frames (P.Depth).Pc := Pc - 1;
                      Maybe_GC_At_Safepoint (M, P);
+                  end if;
+
+                  Done := False;
+                  case Ins.Op is
+                     when Op_Move =>
+                        S (Base + Ins.Dest) := S (Base + Ins.Src1);
+                        Done := True;
+                        
+                     when Op_Jmp =>
+                        if Ins.Target >= Pc then
+                           Pc := Ins.Target;
+                           Done := True;
+                        end if;
+
+                     when Op_Br =>
+                        declare
+                           T : constant Natural :=
+                             (if Lang.VM.Tagged_Word.Unbox_Bool (S (Base + Ins.Src1))
+                              then Ins.Target else Ins.Target_F);
+                        begin
+                           if T >= Pc then
+                              Pc := T;
+                              Done := True;
+                           end if;
+                        end;
+
+                     when Op_Const_None =>
+                        S (Base + Ins.Dest) := Make_None;
+                        Done := True;
+
+                     when Op_Const_Bool =>
+                        S (Base + Ins.Dest) := Make_Bool (Ins.Imm_Bool);
+                        Done := True;
+
+                     when Op_Const_Int =>
+                        if Ins.Imm_Int >= -2 ** 60 and then Ins.Imm_Int <= 2 ** 60 - 1 then
+                           S (Base + Ins.Dest) := Make_Small_Int (Ins.Imm_Int);
+                           Done := True;
+                        end if;
+
+                     when Op_Add_Int =>
+                        if Is_Small_Int (S (Base + Ins.Src1)) and then Is_Small_Int (S (Base + Ins.Src2)) then
+                           declare
+                              R : constant Integer_64 :=
+                                Unbox_Small_Int (S (Base + Ins.Src1)) + Unbox_Small_Int (S (Base + Ins.Src2));
+                           begin
+                              if R >= -2 ** 60 and then R <= 2 ** 60 - 1 then
+                                 S (Base + Ins.Dest) := Make_Small_Int (R);
+                                 Done := True;
+                              end if;
+                           end;
+                        end if;
+
+                     when Op_Sub_Int =>
+                        if Is_Small_Int (S (Base + Ins.Src1)) and then Is_Small_Int (S (Base + Ins.Src2)) then
+                           declare
+                              R : constant Integer_64 :=
+                                Unbox_Small_Int (S (Base + Ins.Src1)) - Unbox_Small_Int (S (Base + Ins.Src2));
+                           begin
+                              if R >= -2 ** 60 and then R <= 2 ** 60 - 1 then
+                                 S (Base + Ins.Dest) := Make_Small_Int (R);
+                                 Done := True;
+                              end if;
+                           end;
+                        end if;
+
+                     when Op_Mul_Int =>
+                        if Is_Small_Int (S (Base + Ins.Src1)) and then Is_Small_Int (S (Base + Ins.Src2)) then
+                           declare
+                              A : constant Integer_64 := Unbox_Small_Int (S (Base + Ins.Src1));
+                              B : constant Integer_64 := Unbox_Small_Int (S (Base + Ins.Src2));
+                           begin
+                              if abs A < 2 ** 31 and then abs B < 2 ** 31 then
+                                 declare
+                                    R : constant Integer_64 := A * B;
+                                 begin
+                                    if R >= -2 ** 60 and then R <= 2 ** 60 - 1 then
+                                       S (Base + Ins.Dest) := Make_Small_Int (R);
+                                       Done := True;
+                                    end if;
+                                 end;
+                              end if;
+                           end;
+                        end if;
+
+                     when Op_Div_Int =>
+                        if Is_Small_Int (S (Base + Ins.Src1)) and then Is_Small_Int (S (Base + Ins.Src2)) then
+                           declare
+                              A : constant Integer_64 := Unbox_Small_Int (S (Base + Ins.Src1));
+                              B : constant Integer_64 := Unbox_Small_Int (S (Base + Ins.Src2));
+                           begin
+                              if B /= 0 and then B /= -1 then
+                                 S (Base + Ins.Dest) := Make_Small_Int (A / B);
+                                 Done := True;
+                              end if;
+                           end;
+                        end if;
+
+                     when Op_Mod_Int =>
+                        if Is_Small_Int (S (Base + Ins.Src1)) and then Is_Small_Int (S (Base + Ins.Src2)) then
+                           declare
+                              A : constant Integer_64 := Unbox_Small_Int (S (Base + Ins.Src1));
+                              B : constant Integer_64 := Unbox_Small_Int (S (Base + Ins.Src2));
+                           begin
+                              if B /= 0 and then B /= -1 then
+                                 S (Base + Ins.Dest) := Make_Small_Int (A rem B);
+                                 Done := True;
+                              end if;
+                           end;
+                        end if;
+
+                     when Op_Icmp =>
+                        if Is_Small_Int (S (Base + Ins.Src1)) and then Is_Small_Int (S (Base + Ins.Src2)) then
+                           declare
+                              A : constant Integer_64 := Unbox_Small_Int (S (Base + Ins.Src1));
+                              B : constant Integer_64 := Unbox_Small_Int (S (Base + Ins.Src2));
+                              R : Boolean;
+                           begin
+                              case Ins.Cmp is
+                                 when Cmp_Eq => R := A = B;
+                                 when Cmp_Ne => R := A /= B;
+                                 when Cmp_Lt => R := A < B;
+                                 when Cmp_Le => R := A <= B;
+                                 when Cmp_Gt => R := A > B;
+                                 when Cmp_Ge => R := A >= B;
+                              end case;
+                              S (Base + Ins.Dest) := Make_Bool (R);
+                              Done := True;
+                           end;
+                        end if;
+
+                     when others =>
+                        null;
+                  end case;
+
+                  if not Done then
+                  if P.Depth > 0 then
+                     P.Frames (P.Depth).Pc := Pc - 1;
                   end if;
 
                   case Ins.Op is
@@ -1210,8 +1357,9 @@ package body Lang.VM.Machine is
                      when Op_Call =>
                         Kernel_Fast := False;
                         P.Frames (D).Pc := Pc;
-                        if Ins.Builtin /= VC.Bi_None then
-                           Run_Builtin (M, P, Base, Ins);
+                         if Ins.Builtin /= VC.Bi_None then
+                            Run_Builtin (M, P, Base, Ins);
+                            Set_Frame_Dirty (P, D);
                         else
                            declare
                               Callee    : Natural := Ins.Callee;
@@ -1329,15 +1477,16 @@ package body Lang.VM.Machine is
                               P.Stack (P.Frames (P.Depth).Base + Fr.Ret_Dest) := RetVal;
                            end if;
                         end;
-                        if P.Depth > 0 then
-                           D := P.Depth;
-                           Fr := P.Frames (D);
-                           Fn := M.Prog.Funcs (Fr.Func);
-                           Base := Fr.Base;
-                           S := P.Stack;
-                           Pc := Fr.Pc;
-                        end if;
-                     when Op_Call_Indirect =>
+                         if P.Depth > 0 then
+                            D := P.Depth;
+                            Fr := P.Frames (D);
+                            Fn := M.Prog.Funcs (Fr.Func);
+                            Base := Fr.Base;
+                            S := P.Stack;
+                            Pc := Fr.Pc;
+                            Set_Frame_Dirty (P, D);
+                         end if;
+                      when Op_Call_Indirect =>
                         P.Frames (D).Pc := Pc;
                         declare
                            W        : constant TW := S (Base + Ins.Src1);
@@ -1761,10 +1910,19 @@ package body Lang.VM.Machine is
                   end case;
                   if P.Depth > 0 then
                      P.Frames (P.Depth).Pc := Pc;
+                     if Ins.Op /= Op_Br and then Ins.Op /= Op_Jmp
+                       and then Ins.Op /= Op_FieldSet and then Ins.Op /= Op_RefSet
+                       and then Ins.Op /= Op_Send then
+                        Set_Frame_Dirty (P, D);
+                     end if;
+                  end if;
                   end if;
                end;
             end if;
          end loop;
+         if P.Depth > 0 then
+            P.Frames (P.Depth).Pc := Pc;
+         end if;
       exception
          when E : others =>
             M.Shared.Console.Put_Line ("panic: " & Ada.Exceptions.Exception_Message (E));
@@ -1791,6 +1949,16 @@ package body Lang.VM.Machine is
          P.Reductions := Natural'Min (P.Reductions, P.Lim_Reductions);
       end if;
    end Run_Slice;
+
+   procedure Set_Frame_Dirty (P : Process_Access; Depth : Natural) is
+   begin
+      if Depth >= 1 and then Depth <= P.Depth then
+         P.Frames (Depth).Dirty_Since_GC := True;
+         if P.Min_Dirty_Depth = 0 or else Depth < P.Min_Dirty_Depth then
+            P.Min_Dirty_Depth := Depth;
+         end if;
+      end if;
+   end Set_Frame_Dirty;
 
    procedure Run (M : in out Machine; Entry_Name : String; Thread_Count : Natural := 1) is separate;
 

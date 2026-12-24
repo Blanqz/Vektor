@@ -74,13 +74,46 @@ procedure Collect (M : in out Lang.VM.Machine.Machine; Only : Process_Access) is
       Mark_Helpers.Init_Stack (Own);
       Mark_Helpers.Pin_All (Ctx, Own);
       Mark_Helpers.Mark_Root (Ctx, Own, P.Result);
-      if P.Status /= Proc_Dead then
-         for F in 1 .. P.Depth loop
-            for I in 0 .. P.Frames (F).Reg_Count - 1 loop
-               Mark_Helpers.Mark_Root (Ctx, Own, P.Stack (P.Frames (F).Base + I));
-            end loop;
-         end loop;
-      end if;
+    if P.Status /= Proc_Dead then
+       for F in 1 .. P.Depth loop
+          if not Major and then F < P.Min_Dirty_Depth
+            and then not P.Frames (F).Held_Young_Last_GC then
+             null;  -- if frame was not written since last GC and holds no young pointers then we don't collect
+          else
+             for I in 0 .. P.Frames (F).Reg_Count - 1 loop
+                declare
+                   W0 : constant TW := P.Stack (P.Frames (F).Base + I);
+                begin
+                   if Is_Box (W0) or else Is_Heap_Pointer (W0) then
+                      Mark_Helpers.Mark_Root (Ctx, Own, W0);
+                   end if;
+                   if not Major then
+                      if Is_Box (W0) then
+                         declare
+                            S : constant Natural := Box_Slot (P, W0);
+                         begin
+                            if S > 0 and then Young (Box_At (P, S).Gen) then
+                               P.Frames (F).Held_Young_Last_GC := True;
+                            end if;
+                         end;
+                      elsif Is_Heap_Pointer (W0) then
+                         declare
+                            Ss : constant Natural := Str_Slot (P, W0);
+                            Oo : constant Natural := Obj_Slot (P, W0);
+                         begin
+                            if Ss > 0 and then Young (Str_At (P, Ss).Gen) then
+                               P.Frames (F).Held_Young_Last_GC := True;
+                            elsif Oo > 0 and then Young (Obj_At (P, Oo).Gen) then
+                               P.Frames (F).Held_Young_Last_GC := True;
+                            end if;
+                         end;
+                      end if;
+                   end if;
+                end;
+             end loop;
+          end if;
+       end loop;
+    end if;
       if P.Handle_Table /= null then
          for H in 1 .. P.Handle_Top loop
             if P.Handle_Table (H).In_Use then
@@ -368,10 +401,15 @@ begin
             Mgr : constant Mark_Helpers.Concurrent_Mark_Manager_Access :=
                To_Mgr_Access (P.Concurrent_Mgr);
          begin
-            if Mgr.Marking_Complete then
-               Complete_Concurrent_Collection;
-               Lang.VM.Vertumnus.On_Collection_End (M, Sample);
-               return;
+             if Mgr.Marking_Complete then
+                for F in 1 .. P.Depth loop
+                   P.Frames (F).Dirty_Since_GC := False;
+                   P.Frames (F).Held_Young_Last_GC := False;
+                end loop;
+                P.Min_Dirty_Depth := 0;
+                Complete_Concurrent_Collection;
+                Lang.VM.Vertumnus.On_Collection_End (M, Sample);
+                return;
             end if;
          end;
          Do_Concurrent_Yield;
@@ -393,9 +431,14 @@ begin
          Mark_Helpers.Free_Marks (Box_Marks);
          Mark_Helpers.Free_Marks (VT_Marks);
 
-         Lang.VM.Vertumnus.On_Collection_End (M, Sample);
-         return;
-      else
+          Lang.VM.Vertumnus.On_Collection_End (M, Sample);
+          for F in 1 .. P.Depth loop
+             P.Frames (F).Dirty_Since_GC := False;
+             P.Frames (F).Held_Young_Last_GC := False;
+          end loop;
+          P.Min_Dirty_Depth := 0;
+          return;
+       else
          P.Concurrent_Marking := True;
          P.Concurrent_Allocs_Since_Yield := 0;
          P.Force_Major := False;
@@ -419,13 +462,39 @@ begin
          Mark_Helpers.Init_Stack (Own);
          Mark_Helpers.Pin_All (Ctx, Own);
          Mark_Helpers.Mark_Root (Ctx, Own, P.Result);
-         if P.Status /= Proc_Dead then
-            for F in 1 .. P.Depth loop
-               for I in 0 .. P.Frames (F).Reg_Count - 1 loop
-                  Mark_Helpers.Mark_Root (Ctx, Own, P.Stack (P.Frames (F).Base + I));
-               end loop;
-            end loop;
-         end if;
+          if P.Status /= Proc_Dead then
+             for F in 1 .. P.Depth loop
+                for I in 0 .. P.Frames (F).Reg_Count - 1 loop
+                   declare
+                      W0 : constant TW := P.Stack (P.Frames (F).Base + I);
+                   begin
+                      if Is_Box (W0) or else Is_Heap_Pointer (W0) then
+                         Mark_Helpers.Mark_Root (Ctx, Own, W0);
+                      end if;
+                      if Is_Box (W0) then
+                         declare
+                            S : constant Natural := Box_Slot (P, W0);
+                         begin
+                            if S > 0 and then Young (Box_At (P, S).Gen) then
+                               P.Frames (F).Held_Young_Last_GC := True;
+                            end if;
+                         end;
+                      elsif Is_Heap_Pointer (W0) then
+                         declare
+                            Ss : constant Natural := Str_Slot (P, W0);
+                            Oo : constant Natural := Obj_Slot (P, W0);
+                         begin
+                            if Ss > 0 and then Young (Str_At (P, Ss).Gen) then
+                               P.Frames (F).Held_Young_Last_GC := True;
+                            elsif Oo > 0 and then Young (Obj_At (P, Oo).Gen) then
+                               P.Frames (F).Held_Young_Last_GC := True;
+                            end if;
+                         end;
+                      end if;
+                   end;
+                end loop;
+             end loop;
+          end if;
          if P.Handle_Table /= null then
             for H in 1 .. P.Handle_Top loop
                if P.Handle_Table (H).In_Use then
@@ -464,10 +533,15 @@ begin
          Mark_Helpers.Free_Marks (Box_Marks);
          Mark_Helpers.Free_Marks (VT_Marks);
 
-         Lang.VM.Vertumnus.On_Collection_End (M, Sample);
-         return;
-      end if;
-   end if;
+          Lang.VM.Vertumnus.On_Collection_End (M, Sample);
+          for F in 1 .. P.Depth loop
+             P.Frames (F).Dirty_Since_GC := False;
+             P.Frames (F).Held_Young_Last_GC := False;
+          end loop;
+          P.Min_Dirty_Depth := 0;
+          return;
+       end if;
+    end if;
 
    if M.Transition_Pending then
       Lang.VM.Vertumnus.Transition_Manager.Handshake_Ack (P);
@@ -494,13 +568,46 @@ begin
    Mark_Helpers.Init_Stack (Own);
    Mark_Helpers.Pin_All (Ctx, Own);
    Mark_Helpers.Mark_Root (Ctx, Own, P.Result);
-   if P.Status /= Proc_Dead then
-      for F in 1 .. P.Depth loop
-         for I in 0 .. P.Frames (F).Reg_Count - 1 loop
-            Mark_Helpers.Mark_Root (Ctx, Own, P.Stack (P.Frames (F).Base + I));
-         end loop;
-      end loop;
-   end if;
+    if P.Status /= Proc_Dead then
+       for F in 1 .. P.Depth loop
+          if not Major and then F < P.Min_Dirty_Depth
+            and then not P.Frames (F).Held_Young_Last_GC then
+             null;  
+          else
+             for I in 0 .. P.Frames (F).Reg_Count - 1 loop
+                declare
+                   W0 : constant TW := P.Stack (P.Frames (F).Base + I);
+                begin
+                   if Is_Box (W0) or else Is_Heap_Pointer (W0) then
+                      Mark_Helpers.Mark_Root (Ctx, Own, W0);
+                   end if;
+                   if not Major then
+                      if Is_Box (W0) then
+                         declare
+                            S : constant Natural := Box_Slot (P, W0);
+                         begin
+                            if S > 0 and then Young (Box_At (P, S).Gen) then
+                               P.Frames (F).Held_Young_Last_GC := True;
+                            end if;
+                         end;
+                      elsif Is_Heap_Pointer (W0) then
+                         declare
+                            Ss : constant Natural := Str_Slot (P, W0);
+                            Oo : constant Natural := Obj_Slot (P, W0);
+                         begin
+                            if Ss > 0 and then Young (Str_At (P, Ss).Gen) then
+                               P.Frames (F).Held_Young_Last_GC := True;
+                            elsif Oo > 0 and then Young (Obj_At (P, Oo).Gen) then
+                               P.Frames (F).Held_Young_Last_GC := True;
+                            end if;
+                         end;
+                      end if;
+                   end if;
+                end;
+             end loop;
+          end if;
+       end loop;
+    end if;
    if P.Handle_Table /= null then
       for H in 1 .. P.Handle_Top loop
          if P.Handle_Table (H).In_Use then
@@ -647,6 +754,12 @@ begin
 
     P.Allocs_Since_GC := 0;
     P.Bytes_Since_GC := 0;
+
+    for F in 1 .. P.Depth loop
+       P.Frames (F).Dirty_Since_GC := False;
+       P.Frames (F).Held_Young_Last_GC := False;
+    end loop;
+    P.Min_Dirty_Depth := 0;
 
     if P.Concurrent_Marking = False then
        if P.Concurrent_Mgr /= System.Null_Address then

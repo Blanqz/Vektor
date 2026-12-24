@@ -57,6 +57,8 @@ package Lang.VM.Machine is
       Ret_Dest : Natural := 0;
       Has_Ret  : Boolean := False;
       Owned_Mask : Interfaces.Unsigned_32 := 0;
+      Dirty_Since_GC : Boolean := False;
+      Held_Young_Last_GC : Boolean := False;
    end record;
    pragma Convention (C, Frame);
 
@@ -254,20 +256,21 @@ package Lang.VM.Machine is
           Concurrent_Allocs_Since_Yield : Natural := 0;
           Concurrent_Mark_Stack : System.Address := System.Null_Address;
           Concurrent_Mgr      : System.Address := System.Null_Address;
-          Concurrent_Markers  : System.Address := System.Null_Address;
-          Concurrent_Workers  : Positive := 1;
-          Native_Count    : Natural := 0;
-          Native_Bytes    : Natural := 0;
-          Native_Pool     : Native_Allocation_Access := null;
-          Shadow_Barrier_Active : Boolean := False;
-          Shadow_Barrier_Slot   : Natural := 0;
-          Shadow_Barrier_Field  : Natural := 0;
-          Shadow_Barrier_Old    : TW := Lang.VM.Tagged_Word.Make_Small_Int (0);
-          Shadow_Barrier_Hits   : Natural := 0;
-          Shadow_Barrier_Misses : Natural := 0;
-          Handshake_Deadline : Natural := 0;
-          Handshake_Acked    : Boolean := False;
-      end record;
+         Concurrent_Markers  : System.Address := System.Null_Address;
+           Concurrent_Workers  : Positive := 1;
+           Native_Count    : Natural := 0;
+           Native_Bytes    : Natural := 0;
+           Native_Pool     : Native_Allocation_Access := null;
+           Shadow_Barrier_Active : Boolean := False;
+           Shadow_Barrier_Slot   : Natural := 0;
+           Shadow_Barrier_Field  : Natural := 0;
+           Shadow_Barrier_Old    : TW := Lang.VM.Tagged_Word.Make_Small_Int (0);
+           Shadow_Barrier_Hits   : Natural := 0;
+           Shadow_Barrier_Misses : Natural := 0;
+           Handshake_Deadline : Natural := 0;
+           Handshake_Acked    : Boolean := False;
+           Min_Dirty_Depth : Natural := 0;
+       end record;
 
    package Process_Vectors is new Ada.Containers.Vectors (Positive, Process_Access);
    package Process_Lists is new Ada.Containers.Doubly_Linked_Lists (Process_Access);
@@ -498,6 +501,7 @@ package Lang.VM.Machine is
    function Last_Result (M : Machine) return TW;
 
    procedure Adopt_Local (M : in out Machine; P : Process_Access);
+   procedure Set_Frame_Dirty (P : Process_Access; Depth : Natural);
    procedure Timer_Push (M : Machine; Pid, Deadline, Gen : Natural);
    function Timer_Earliest (M : Machine) return Natural;
    procedure Timer_Expire (M : Machine);
@@ -536,6 +540,7 @@ package Lang.VM.Machine is
 
    function Make_Int (M : in out Machine; P : Process_Access; Value : Interfaces.Integer_64)
      return TW;
+   pragma Inline (Make_Int);
    function Unbox_Int (P : Process_Access; W : TW) return Interfaces.Integer_64;
    function Is_Int_Box (P : Process_Access; W : TW) return Boolean;
 

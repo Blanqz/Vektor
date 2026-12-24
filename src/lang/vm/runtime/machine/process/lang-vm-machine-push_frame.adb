@@ -42,6 +42,9 @@ separate (Lang.VM.Machine)
                              Reg_Count => Extent,
                              Ret_Dest  => Ret_Dest,
                              Has_Ret   => Has_Ret,
-                             Owned_Mask => M.Prog.Funcs (Fn_Index).Owned_Mask);
+                             Owned_Mask => M.Prog.Funcs (Fn_Index).Owned_Mask,
+                             Dirty_Since_GC => True,
+                             Held_Young_Last_GC => False);
       P.Sp := Base + Extent;
+      Set_Frame_Dirty (P, P.Depth);
    end Push_Frame;
