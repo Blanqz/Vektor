@@ -13,6 +13,10 @@ package Lang.VM.Vertumnus.State is
 
    type Hist_Array is array (1 .. 64) of Long_Float;
 
+   type Conf_Array    is array (Policy.Id_Range) of Long_Float;
+   type Last_Obs_Array is array (Policy.Id_Range) of Natural;
+   type Phase_Id_Array is array (Policy.Id_Range) of Policy.Phase_Id;
+
    type Controller is record
       Profile         : Profile_Kind := Prof_Balanced;
       Adaptive        : Boolean := False;   --  given by --vertumnus 
@@ -82,6 +86,15 @@ package Lang.VM.Vertumnus.State is
       Survival_Hist_N         : Natural := 0;
       Survival_Hist_Sum       : Long_Float := 0.0;
       Survival_Hist_Sq        : Long_Float := 0.0;
+
+      Policy_Evidence   : Id_Counts := (others => 0);  
+      Policy_Confidence : Conf_Array := (others => 0.0);
+      Policy_Last_Obs   : Last_Obs_Array := (others => 0);
+      Policy_Phase_Id   : Phase_Id_Array := (others => 0);
+      Current_Phase     : Policy.Phase_Id := 0;
+      Phase_Start_Window : Natural := 0;
+      Samples_In_Phase  : Natural := 0;
+      Global_Decay_Rate : Long_Float := Policy.Default_Decay_Rate;
    end record;
 
    Overhead_Ceiling : constant Long_Float := 0.05;   

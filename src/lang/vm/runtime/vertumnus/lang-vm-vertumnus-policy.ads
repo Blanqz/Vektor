@@ -178,4 +178,34 @@ package Lang.VM.Vertumnus.Policy is
 
    Retire_After : constant := 3;
 
+   Max_Phases : constant := 16;
+   subtype Phase_Id is Natural range 0 .. Max_Phases - 1;
+
+   type Profile_Evidence is record
+      Sample_Count     : Natural := 0;    
+      Confidence       : Long_Float := 0.0; 
+      Last_Observed    : Natural := 0;    
+      Observed_Phase   : Phase_Id := 0;   
+      Decay_Rate       : Long_Float := 0.95; 
+   end record;
+
+   type Phase_Record is record
+      Id             : Phase_Id := 0;
+      Start_Window   : Natural := 0;
+      Active_Policy  : Id_Range := 0;
+      Phase_Conf     : Long_Float := 0.0;
+      Samples_In_Phase : Natural := 0;
+   end record;
+
+   Default_Decay_Rate : constant Long_Float := 0.95;
+   Min_Confidence_To_Adopt : constant Long_Float := 0.60;
+   Min_Confidence_To_Keep  : constant Long_Float := 0.30;
+   Min_Samples_For_Confidence : constant Natural := 4;
+
+   function Default_Evidence return Profile_Evidence;
+   function Apply_Decay (E : Profile_Evidence; Elapsed_Windows : Natural) return Profile_Evidence;
+   function Update_Evidence (E : Profile_Evidence; Cur_Window : Natural; Cur_Phase : Phase_Id) return Profile_Evidence;
+   function Confidence_Of (E : Profile_Evidence) return Long_Float;
+   function Min_Confidence_For (P : Profile_Kind) return Long_Float;
+
 end Lang.VM.Vertumnus.Policy;

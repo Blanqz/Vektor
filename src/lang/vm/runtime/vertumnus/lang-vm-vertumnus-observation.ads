@@ -37,6 +37,7 @@ package Lang.VM.Vertumnus.Observation is
       N_Survival        : Natural := 0;
       Region_Survival   : Long_Float := 0.0;  
       J_Terms           : Terms;             
+      Confidence        : Long_Float := 0.0;   
    end record;
 
    type Accumulator is private;

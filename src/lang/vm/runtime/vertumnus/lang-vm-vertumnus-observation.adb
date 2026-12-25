@@ -144,6 +144,20 @@ package body Lang.VM.Vertumnus.Observation is
       Result.J_Terms.M_Over := A.Over_Sum / N;
       Result.J_Terms.F_Frag := Result.Fragmentation;
       Result.J_Terms.Util := Result.Mutator_Util;
+      declare
+         Conf : Long_Float := 0.0;
+      begin
+         if A.N > 0 then
+            Conf := Long_Float'Min (1.0, Long_Float (A.N) / 16.0);   
+            if A.Surv_N > 1 then
+               Conf := Conf * (1.0 - Long_Float'Min (0.5, A.Surv_Sq / Long_Float (A.Surv_N)));
+            end if;
+            if A.Ref_N > 1 then
+               Conf := Conf * (1.0 - Long_Float'Min (0.5, A.Ref_Sq / Long_Float (A.Ref_N)));
+            end if;
+         end if;
+         Result.Confidence := Long_Float'Max (0.0, Long_Float'Min (1.0, Conf));
+      end;
       return Result;
    end Close;
 

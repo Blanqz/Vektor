@@ -320,6 +320,7 @@ package body Lang.VM.Vertumnus.Policy_Controller is
       Best_Pred : Long_Float := 0.0;
       Pred      : Long_Float;
       Proto     : Transition_Manager.Protocol_Class;
+      Elapsed   : Natural;
    begin
       if not C.Adaptive or else C.Pinned then
          Write (Dec_Noop, C.Windows, Epoch, Policy.Profile_Name (C.Profile), C.Active, C.Candidate,
@@ -354,21 +355,52 @@ package body Lang.VM.Vertumnus.Policy_Controller is
          return;
       end if;
 
+      Elapsed := C.Windows - C.Policy_Last_Obs (C.Active);
+      if Elapsed > 0 then
+         for Id in Policy.Id_Range loop
+            C.Policy_Confidence (Id) :=
+              Long_Float'Max (0.0,
+                C.Policy_Confidence (Id) * (Policy.Default_Decay_Rate ** Elapsed));
+         end loop;
+      end if;
+
+      C.Policy_Evidence (C.Active) := C.Policy_Evidence (C.Active) + 1;
+      C.Policy_Last_Obs (C.Active) := C.Windows;
+      C.Policy_Phase_Id (C.Active) := C.Current_Phase;
+      declare
+         New_Conf : constant Long_Float :=
+            Long_Float'Min (1.0, Long_Float (C.Policy_Evidence (C.Active)) /
+                              Long_Float (Policy.Min_Samples_For_Confidence));
+      begin
+         C.Policy_Confidence (C.Active) :=
+           Long_Float'Max (C.Policy_Confidence (C.Active), New_Conf);
+      end;
+
       for Id in Policy.Id_Range loop
          if Id /= C.Known_Good and then not C.Retired (Id) and then C.Rejects (Id) < 2
            and then Qualification.Admitted (Id)
          then
-            Pred := (if C.Hist_N (Id) > 0 then C.Hist_Sum (Id) / Long_Float (C.Hist_N (Id)) else 1.0);
-            if not Found or else Pred < Best_Pred then
-               Best := Id;
-               Best_Pred := Pred;
-               Found := True;
+            if C.Policy_Confidence (Id) >= Policy.Min_Confidence_For (C.Profile) then
+               Pred := (if C.Hist_N (Id) > 0 then C.Hist_Sum (Id) / Long_Float (C.Hist_N (Id)) else 1.0);
+               if not Found or else Pred < Best_Pred then
+                  Best := Id;
+                  Best_Pred := Pred;
+                  Found := True;
+               end if;
             end if;
          end if;
       end loop;
       if not Found then
          Write (Dec_Noop, C.Windows, Epoch, Policy.Profile_Name (C.Profile), C.Active, C.Candidate,
                 "none", "none", 0.0, 0.0, 0.0, "no-op", "no admissible candidate");
+         return;
+      end if;
+
+      if C.Policy_Confidence (Best) < Policy.Min_Confidence_For (C.Profile) then
+         Write (Dec_Noop, C.Windows, Epoch, Policy.Profile_Name (C.Profile), C.Active, C.Candidate,
+                "none", "none", 0.0, 0.0, Best_Pred, "no-op",
+                "candidate confidence below threshold (" & Long_Float'Image (C.Policy_Confidence (Best))
+                & " < " & Long_Float'Image (Policy.Min_Confidence_For (C.Profile)) & ")");
          return;
       end if;
 
@@ -424,8 +456,21 @@ package body Lang.VM.Vertumnus.Policy_Controller is
             C.Ref := S.J_Terms;
             C.Ref_Set := True;
          end if;
-         Adjust_Survival_Promo (C, S);
+          Adjust_Survival_Promo (C, S);
+       end if;
+
+      if C.Have_Prev and then Observation.Phase_Changed (C.Prev, S) then
+         C.Current_Phase := Policy.Phase_Id ((C.Current_Phase + 1) mod Policy.Max_Phases);
+         C.Phase_Start_Window := C.Windows;
+         C.Samples_In_Phase := 0;
+         Write (Dec_Noop, C.Windows, Epoch, Policy.Profile_Name (C.Profile), C.Active, C.Candidate,
+                "none", "none", 0.0, 0.0, 0.0, "phase-change",
+                "new phase " & Natural'Image (C.Current_Phase) & " at window " & Natural'Image (C.Windows));
       end if;
+      if not C.Have_Prev then
+         C.Have_Prev := True;
+      end if;
+      C.Prev := S;
 
       case C.Mode is
          when State.Mode_Conservative =>

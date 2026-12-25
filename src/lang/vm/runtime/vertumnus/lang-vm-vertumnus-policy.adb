@@ -124,13 +124,63 @@ package body Lang.VM.Vertumnus.Policy is
 
      function Region_Class_Select_Of (P : Profile_Kind) return Region_Class_Select is
      begin
-        case P is
-           when Prof_Throughput  => return Rcs_Persistent;
-           when Prof_Latency     => return Rcs_None;
-           when Prof_Footprint   => return Rcs_Transient;
-           when Prof_Balanced    => return Rcs_None;
-           when Prof_Constrained => return Rcs_Transient;
-        end case;
-     end Region_Class_Select_Of;
+         case P is
+            when Prof_Throughput  => return Rcs_Persistent;
+            when Prof_Latency     => return Rcs_None;
+            when Prof_Footprint   => return Rcs_Transient;
+            when Prof_Balanced    => return Rcs_None;
+            when Prof_Constrained => return Rcs_Transient;
+         end case;
+      end Region_Class_Select_Of;
+
+   function Default_Evidence return Profile_Evidence is
+   begin
+      return (Sample_Count => 0, Confidence => 0.0, Last_Observed => 0,
+              Observed_Phase => 0, Decay_Rate => Default_Decay_Rate);
+   end Default_Evidence;
+
+   function Apply_Decay (E : Profile_Evidence; Elapsed_Windows : Natural) return Profile_Evidence is
+      Result : Profile_Evidence := E;
+   begin
+      if Elapsed_Windows > 0 then
+         Result.Confidence := Result.Confidence * (Result.Decay_Rate ** Elapsed_Windows);
+         if Result.Confidence < 0.0 then
+            Result.Confidence := 0.0;
+         end if;
+      end if;
+      return Result;
+   end Apply_Decay;
+
+   function Update_Evidence (E : Profile_Evidence; Cur_Window : Natural; Cur_Phase : Phase_Id) return Profile_Evidence is
+      Result : Profile_Evidence := E;
+   begin
+      Result.Sample_Count := Result.Sample_Count + 1;
+      Result.Last_Observed := Cur_Window;
+      Result.Observed_Phase := Cur_Phase;
+      declare
+         New_Conf : constant Long_Float :=
+            Long_Float'Min (1.0, Long_Float (Result.Sample_Count) /
+                              Long_Float (Min_Samples_For_Confidence));
+      begin
+         Result.Confidence := Long_Float'Max (Result.Confidence, New_Conf);
+      end;
+      return Result;
+   end Update_Evidence;
+
+   function Confidence_Of (E : Profile_Evidence) return Long_Float is
+   begin
+      return E.Confidence;
+   end Confidence_Of;
+
+   function Min_Confidence_For (P : Profile_Kind) return Long_Float is
+   begin
+      case P is
+         when Prof_Throughput  => return 0.55;
+         when Prof_Latency     => return 0.70;   
+         when Prof_Footprint   => return 0.50;
+         when Prof_Balanced    => return 0.60;
+         when Prof_Constrained => return 0.75;   
+      end case;
+   end Min_Confidence_For;
 
 end Lang.VM.Vertumnus.Policy;
