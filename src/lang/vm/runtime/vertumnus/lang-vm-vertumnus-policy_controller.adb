@@ -211,6 +211,7 @@ package body Lang.VM.Vertumnus.Policy_Controller is
          C.Pred_Err_Sum := C.Pred_Err_Sum + abs (C.Predicted - Mean);
          C.Pred_N := C.Pred_N + 1;
       end if;
+      Record_Signal_Yield (C, Cand, Proposed => False, Accepted => True, Cost_Ns => 0.0);
       Write (Dec_Retain, C.Windows, Epoch, Policy.Profile_Name (C.Profile),
              Cand, Cand, "none", "paired", Mean, Se, C.Predicted, "retained",
              "paired pairs below the known-good by the margin, sustained and significant");
@@ -393,8 +394,13 @@ package body Lang.VM.Vertumnus.Policy_Controller is
       if not Found then
          Write (Dec_Noop, C.Windows, Epoch, Policy.Profile_Name (C.Profile), C.Active, C.Candidate,
                 "none", "none", 0.0, 0.0, 0.0, "no-op", "no admissible candidate");
+         Policy_Controller.Record_Signal_Yield (C, C.Active, Proposed => False, Accepted => False,
+                                                Cost_Ns => 0.0);
          return;
       end if;
+
+      Policy_Controller.Record_Signal_Yield (C, Best, Proposed => True, Accepted => False,
+                                             Cost_Ns => Long_Float (C.Overhead_Ns));
 
       if C.Policy_Confidence (Best) < Policy.Min_Confidence_For (C.Profile) then
          Write (Dec_Noop, C.Windows, Epoch, Policy.Profile_Name (C.Profile), C.Active, C.Candidate,
@@ -421,11 +427,34 @@ package body Lang.VM.Vertumnus.Policy_Controller is
    end Normal_Step;
 
    procedure Decide (M : in out Lang.VM.Machine.Machine; C : in out State.Controller;
-                     S : Observation.Summary; Epoch : Natural)
+                      S : Observation.Summary; Epoch : Natural)
    is
       Mean, Se : Long_Float;
    begin
       C.Pending_Tag := False;
+
+      if not C.Warmup_Complete then
+         C.Progressive_Phase := C.Progressive_Phase + 1;
+         if C.Progressive_Phase >= 8 then
+             C.Warmup_Complete := True;
+             declare
+               P : constant Policy.Dimension_Preset := Policy.Dimension_Preset_Of (C.Profile);
+             begin
+                C.Dim_Control.Observation := P.Observation;
+                C.Dim_Control.Exploration := P.Exploration;
+                C.Dim_Control.Commitment  := P.Commitment;
+             end;
+            Write (Dec_Noop, C.Windows, Epoch, Policy.Profile_Name (C.Profile), C.Active, C.Candidate,
+                   "none", "none", 0.0, 0.0, 0.0, "warmup-complete",
+                   "progressive phase complete, dim=" & Natural'Image (C.Dim_Control.Observation)
+                   & "/" & Natural'Image (C.Dim_Control.Exploration)
+                   & "/" & Natural'Image (C.Dim_Control.Commitment));
+         else
+            Write (Dec_Noop, C.Windows, Epoch, Policy.Profile_Name (C.Profile), C.Active, C.Candidate,
+                   "none", "none", 0.0, 0.0, 0.0, "warmup",
+                   "progressive phase " & Natural'Image (C.Progressive_Phase));
+         end if;
+      end if;
 
       if S.Violations > 0 then
          C.Violation_Total := C.Violation_Total + S.Violations;
@@ -463,6 +492,10 @@ package body Lang.VM.Vertumnus.Policy_Controller is
          C.Current_Phase := Policy.Phase_Id ((C.Current_Phase + 1) mod Policy.Max_Phases);
          C.Phase_Start_Window := C.Windows;
          C.Samples_In_Phase := 0;
+         for Id in Policy.Id_Range loop
+            C.Signal_Yield (Id) := 0.0;
+            C.Signal_Cost (Id) := 0.0;
+         end loop;
          Write (Dec_Noop, C.Windows, Epoch, Policy.Profile_Name (C.Profile), C.Active, C.Candidate,
                 "none", "none", 0.0, 0.0, 0.0, "phase-change",
                 "new phase " & Natural'Image (C.Current_Phase) & " at window " & Natural'Image (C.Windows));
@@ -482,5 +515,46 @@ package body Lang.VM.Vertumnus.Policy_Controller is
             Normal_Step (M, C, S, Epoch);
       end case;
    end Decide;
+
+   procedure Record_Signal_Yield (C : in out State.Controller; Policy_Id : Policy.Id_Range;
+                                  Proposed : Boolean; Accepted : Boolean; Cost_Ns : Long_Float)
+   is
+   begin
+      if Policy_Id > Policy.Id_Range'Last then
+         return;
+      end if;
+      if Proposed then
+          C.Signal_Proposed (Policy_Id) := C.Signal_Proposed (Policy_Id) + 1.0;
+          C.Signal_Cost (Policy_Id) := C.Signal_Cost (Policy_Id) + Cost_Ns;
+       end if;
+       if Accepted then
+          C.Signal_Accepted (Policy_Id) := C.Signal_Accepted (Policy_Id) + 1.0;
+       end if;
+       declare
+          Prop : constant Natural := Natural (C.Signal_Proposed (Policy_Id));
+          Acc  : constant Natural := Natural (C.Signal_Accepted (Policy_Id));
+       begin
+          if Prop > 0 then
+             C.Signal_Yield (Policy_Id) := Long_Float (Acc) / Long_Float (Prop);
+          end if;
+       end;
+   end Record_Signal_Yield;
+
+   function Observation_Allowed (C : State.Controller; Policy_Id : Policy.Id_Range) return Boolean is
+   begin
+      if C.Dim_Control.Observation = 0 then
+         return False;   
+      end if;
+       if C.Signal_Proposed (Policy_Id) = 0.0 then
+         return True;   
+      end if;
+      if C.Signal_Yield (Policy_Id) >= 0.1 then
+         return True;
+      end if;
+      if Long_Float (C.Signal_Proposed (Policy_Id)) < 4.0 then
+         return True;   
+      end if;
+      return False;   
+   end Observation_Allowed;
 
 end Lang.VM.Vertumnus.Policy_Controller;

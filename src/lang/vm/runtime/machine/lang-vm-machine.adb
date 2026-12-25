@@ -15,6 +15,8 @@ with Lang.VM.Jit;
 with Lang.VM.Specialization;
 use type Lang.VM.Specialization.Kernel_Status;
 use type Lang.VM.Jit.Outcome;
+with Lang.VM.Meta_Profiling;
+with Lang.VM.Execution_Strategy;
 with System.Storage_Elements;
 with Interfaces;            use Interfaces;
 with Lang.VM.IR;            use Lang.VM.IR;
@@ -879,6 +881,10 @@ package body Lang.VM.Machine is
       if Lang.VM.Specialization.Enabled then
          Lang.VM.Specialization.Note_Slice;
       end if;
+      if Lang.VM.Meta_Profiling.Adaptation_Enabled then
+         Lang.VM.Meta_Profiling.Record_Cost
+           (Lang.VM.Meta_Profiling.Cost_Profiling, 0);
+      end if;
       begin
          if M.Verify_Roots and then P.Assigned_Thread /= M.Worker_Id then
             M.Shared.Console.Put_Line ("verify: slice of a process owned by another worker"
@@ -1364,18 +1370,22 @@ package body Lang.VM.Machine is
                            S (Base + Ins.Dest) := Make_Bool (R);
                         end;
 
-                     when Op_Br =>
-                        if Unbox_Bool (S (Base + Ins.Src1)) then
-                           if Ins.Target < Pc then
-                              Back_Edge (M, Fn);
-                           end if;
-                           Pc := Ins.Target;
-                        else
-                           if Ins.Target_F < Pc then
-                              Back_Edge (M, Fn);
-                           end if;
-                           Pc := Ins.Target_F;
-                        end if;
+                      when Op_Br =>
+                         if Lang.VM.Execution_Strategy.Enabled then
+                            Lang.VM.Execution_Strategy.Record_Branch
+                              (Fr.Func, Pc, Unbox_Bool (S (Base + Ins.Src1)));
+                         end if;
+                         if Unbox_Bool (S (Base + Ins.Src1)) then
+                            if Ins.Target < Pc then
+                               Back_Edge (M, Fn);
+                            end if;
+                            Pc := Ins.Target;
+                         else
+                            if Ins.Target_F < Pc then
+                               Back_Edge (M, Fn);
+                            end if;
+                            Pc := Ins.Target_F;
+                         end if;
 
                      when Op_Jmp =>
                         if Ins.Target < Pc then
@@ -1410,8 +1420,19 @@ package body Lang.VM.Machine is
                                     end loop;
                                     Lang.VM.Specialization.Note_Call
                                        (M.Prog, Callee, Ins.Args_Count, SArgs, Callee, Timed, P);
-                                 end;
-                                end if;
+                                  end;
+                                 end if;
+                                  if Lang.VM.Meta_Profiling.Adaptation_Enabled then
+                                     Lang.VM.Meta_Profiling.Record_Cost
+                                       (Lang.VM.Meta_Profiling.Cost_Candidate_Analysis, 0);
+                                  end if;
+                                  if Lang.VM.Execution_Strategy.Enabled then
+                                     Lang.VM.Execution_Strategy.Record_Hit
+                                       (Lang.VM.Execution_Strategy.HP_Call_Chain,
+                                        Fr.Func, 0, Ins.Callee, Ins.Callee);
+                                     Lang.VM.Execution_Strategy.Apply_Inlining
+                                       (Fr.Func, Pc, Ins.Callee, 0);
+                                  end if;
                                 if Callee >= 1 and then Callee <= M.Prog.Funcs.all'Length then
                                    Extent := Natural'Max (M.Prog.Funcs (Callee).Frame_Size, Ins.Args_Count);
                                 else

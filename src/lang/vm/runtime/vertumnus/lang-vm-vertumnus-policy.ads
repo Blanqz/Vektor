@@ -202,6 +202,20 @@ package Lang.VM.Vertumnus.Policy is
    Min_Confidence_To_Keep  : constant Long_Float := 0.30;
    Min_Samples_For_Confidence : constant Natural := 4;
 
+   type Profiling_Tier is (Tier_Off, Tier_Baseline, Tier_Low_Cost, Tier_Sampled, Tier_Targeted, Tier_Experimental);
+   type Control_Dimension is (Dim_Observation, Dim_Exploration, Dim_Commitment);
+
+   type Dimension_Preset is record
+      Observation : Natural range 0 .. 4;
+      Exploration : Natural range 0 .. 4;
+      Commitment  : Natural range 0 .. 4;
+   end record;
+
+   Min_Residence_Windows : constant Natural := 4;
+   Default_Cooldown_Windows : constant Natural := 8;
+
+   function Dimension_Preset_Of (P : Profile_Kind) return Dimension_Preset;
+
    function Default_Evidence return Profile_Evidence;
    function Apply_Decay (E : Profile_Evidence; Elapsed_Windows : Natural) return Profile_Evidence;
    function Update_Evidence (E : Profile_Evidence; Cur_Window : Natural; Cur_Phase : Phase_Id) return Profile_Evidence;

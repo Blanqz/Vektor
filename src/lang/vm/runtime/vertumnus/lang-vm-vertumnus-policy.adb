@@ -122,16 +122,32 @@ package body Lang.VM.Vertumnus.Policy is
        end case;
     end Promo_Override_Of;
 
-     function Region_Class_Select_Of (P : Profile_Kind) return Region_Class_Select is
-     begin
-         case P is
-            when Prof_Throughput  => return Rcs_Persistent;
-            when Prof_Latency     => return Rcs_None;
-            when Prof_Footprint   => return Rcs_Transient;
-            when Prof_Balanced    => return Rcs_None;
-            when Prof_Constrained => return Rcs_Transient;
-         end case;
-      end Region_Class_Select_Of;
+      function Region_Class_Select_Of (P : Profile_Kind) return Region_Class_Select is
+      begin
+          case P is
+             when Prof_Throughput  => return Rcs_Persistent;
+             when Prof_Latency     => return Rcs_None;
+             when Prof_Footprint   => return Rcs_Transient;
+             when Prof_Balanced    => return Rcs_None;
+             when Prof_Constrained => return Rcs_Transient;
+          end case;
+       end Region_Class_Select_Of;
+
+   function Dimension_Preset_Of (P : Profile_Kind) return Dimension_Preset is
+   begin
+      case P is
+         when Prof_Throughput  =>
+            return (Observation => 2, Exploration => 3, Commitment => 2);
+         when Prof_Latency     =>
+            return (Observation => 3, Exploration => 2, Commitment => 4);   
+         when Prof_Footprint   =>
+            return (Observation => 1, Exploration => 2, Commitment => 3);
+         when Prof_Balanced    =>
+            return (Observation => 2, Exploration => 2, Commitment => 2);
+         when Prof_Constrained =>
+            return (Observation => 1, Exploration => 1, Commitment => 5);   
+      end case;
+   end Dimension_Preset_Of;
 
    function Default_Evidence return Profile_Evidence is
    begin

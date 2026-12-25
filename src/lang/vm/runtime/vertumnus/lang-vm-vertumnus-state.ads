@@ -17,6 +17,23 @@ package Lang.VM.Vertumnus.State is
    type Last_Obs_Array is array (Policy.Id_Range) of Natural;
    type Phase_Id_Array is array (Policy.Id_Range) of Policy.Phase_Id;
 
+   type Signal_Yield_Array is array (Policy.Id_Range) of Long_Float;
+
+   type Profiling_Tier is (Tier_Off, Tier_Baseline, Tier_Low_Cost, Tier_Sampled, Tier_Targeted, Tier_Experimental);
+   type Control_Dimension is (Dim_Observation, Dim_Exploration, Dim_Commitment);
+
+   type Dimension_Control is record
+      Observation : Natural range 0 .. 4 := 1;
+      Exploration : Natural range 0 .. 4 := 1;
+      Commitment  : Natural range 0 .. 4 := 1;
+   end record;
+
+   type Dimension_Preset is record
+      Observation : Natural range 0 .. 4;
+      Exploration : Natural range 0 .. 4;
+      Commitment  : Natural range 0 .. 4;
+   end record;
+
    type Controller is record
       Profile         : Profile_Kind := Prof_Balanced;
       Adaptive        : Boolean := False;   --  given by --vertumnus 
@@ -95,6 +112,19 @@ package Lang.VM.Vertumnus.State is
       Phase_Start_Window : Natural := 0;
       Samples_In_Phase  : Natural := 0;
       Global_Decay_Rate : Long_Float := Policy.Default_Decay_Rate;
+
+      Current_Tier      : Profiling_Tier := Tier_Low_Cost;
+      Signal_Yield        : Signal_Yield_Array := (others => 0.0);
+      Signal_Cost         : Signal_Yield_Array := (others => 0.0);
+      Signal_Accepted     : Signal_Yield_Array := (others => 0.0);
+      Signal_Proposed     : Signal_Yield_Array := (others => 0.0);
+      Dim_Control         : Dimension_Control := (Observation => 1, Exploration => 1, Commitment => 1);
+      Dim_Preset          : Dimension_Preset := (Observation => 1, Exploration => 1, Commitment => 1);
+      Warmup_Complete     : Boolean := False;
+      Progressive_Phase   : Natural := 0;
+      Min_Residence       : Natural := 0;
+      Cooldown_Remaining  : Natural := 0;
+      Negative_Payback    : Long_Float := 0.0;
    end record;
 
    Overhead_Ceiling : constant Long_Float := 0.05;   

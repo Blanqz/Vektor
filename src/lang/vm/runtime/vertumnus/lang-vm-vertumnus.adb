@@ -9,6 +9,7 @@ with Lang.VM.Vertumnus.Policy;
 with Lang.VM.Vertumnus.Policy_Controller;
 with Lang.VM.Vertumnus.Qualification;
 with Lang.VM.Vertumnus.State;
+with Lang.VM.Vertumnus.Adaptive_Strategies;
 
 package body Lang.VM.Vertumnus is
 
@@ -63,6 +64,26 @@ package body Lang.VM.Vertumnus is
                end;
                Ctl.Prev := Sum;
                Ctl.Have_Prev := True;
+
+               if Ctl.Adaptive then
+                  declare
+                     Hot_Paths : constant Lang.VM.Vertumnus.Adaptive_Strategies.Hot_Path_Table
+                       := Lang.VM.Vertumnus.Adaptive_Strategies.Detect_Hot_Paths (Sum, Ctl, 4);
+                  begin
+                     for I in Hot_Paths'Range loop
+                        if Hot_Paths (I).Active then
+                           case Hot_Paths (I).Kind is
+                              when Lang.VM.Vertumnus.Adaptive_Strategies.HP_Allocation =>
+                                 Lang.VM.Vertumnus.Adaptive_Strategies.Trigger_Specialization
+                                   (M, Ctl, Sum, Hot_Paths (I).Func_Id);
+                              when others =>
+                                 null;
+                           end case;
+                        end if;
+                     end loop;
+                  end;
+               end if;
+
                Policy_Controller.Decide (M, Ctl, Sum, M.Shared.Policy.Epoch);
                Observation.Reset (Ctl.Acc);
                Ctl.Acc_Started := False;
@@ -182,10 +203,15 @@ package body Lang.VM.Vertumnus is
       Put_Line ("vertumnus: qualification_records=" & Img (Qualification.Records)
                 & " loaded=" & (if Qualification.Loaded then "yes" else "no"));
       for Id in Policy.Id_Range loop
-         if Ctl.Retired (Id) then
-            Put_Line ("vertumnus: retired=" & Policy.Name (Id));
-         end if;
-      end loop;
-   end Report;
+          if Ctl.Retired (Id) then
+             Put_Line ("vertumnus: retired=" & Policy.Name (Id));
+          end if;
+       end loop;
+       Put_Line ("vertumnus: adaptive_strategies=" & (if Ctl.Adaptive then "enabled" else "disabled")
+                 & " warmup=" & (if Ctl.Warmup_Complete then "complete" else "in-progress(" & Natural'Image (Ctl.Progressive_Phase) & ")")
+                 & " dim=" & Natural'Image (Ctl.Dim_Control.Observation) & "/"
+                 & Natural'Image (Ctl.Dim_Control.Exploration) & "/"
+                 & Natural'Image (Ctl.Dim_Control.Commitment));
+    end Report;
 
 end Lang.VM.Vertumnus;

@@ -144,6 +144,8 @@ package Lang.VM.Transformation is
 
    procedure Invalidate_Guard (Guard : Guard_Id);
 
+   procedure Invalidate_By_Tag (Tag : Unsigned_64);
+
    procedure Invalidate_Transform_Guards (Transform : Transformation_Id);
 
    function Begin_Transaction (Transform : Transformation_Id)

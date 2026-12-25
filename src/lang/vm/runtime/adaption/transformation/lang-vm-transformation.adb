@@ -239,6 +239,16 @@ package body Lang.VM.Transformation is
       Guards (Guard).Status := Guard_Invalid;
    end Invalidate_Guard;
 
+   procedure Invalidate_By_Tag (Tag : Unsigned_64) is
+   begin
+      for G in Guard_Id'Range loop
+         if Guards (G).Invalidation_Tag = Tag and then
+           Guards (G).Status = Guard_Active then
+            Guards (G).Status := Guard_Invalid;
+         end if;
+      end loop;
+   end Invalidate_By_Tag;
+
    procedure Invalidate_Transform_Guards (Transform : Transformation_Id) is
    begin
       for G in Guard_Id'Range loop
