@@ -14,6 +14,7 @@ package Lang.VM.Transformation is
    Max_State_Locals  : constant := 256;
    Max_Stack_Slots   : constant := 512;
    Max_Objects       : constant := 256;
+   Max_Layout_Guards : constant := 32;
 
    subtype Guard_Id   is Natural range 0 .. Max_Guards - 1;
    subtype Assumption_Id is Natural range 0 .. Max_Assumptions - 1;
@@ -43,6 +44,24 @@ package Lang.VM.Transformation is
       Invalidation_Tag : Unsigned_64 := 0;
       Status         : Guard_Status := Guard_Active;
       Transform      : Transformation_Id := 0;
+   end record;
+
+   type Layout_Guard_Kind is
+     (LG_Layout_Epoch,      
+      LG_Layout_Pinned,     
+      LG_Layout_Identity,   
+      LG_Layout_Movable);   
+
+   type Layout_Guard_Status is (LG_Active, LG_Invalid, LG_Retired);
+
+   type Layout_Guard_Record is record
+      Id          : Natural := 0;
+      Kind        : Layout_Guard_Kind := LG_Layout_Epoch;
+      Layout_Id   : Natural := 0;
+      Expected_Epoch: Natural := 0;
+      Expected_Lid: Natural := 0;
+      Status      : Layout_Guard_Status := LG_Active;
+      Transform   : Transformation_Id := 0;
    end record;
 
    type Assumption_Record is record
@@ -183,8 +202,20 @@ package Lang.VM.Transformation is
    function Transformation_Count return Natural;
 
    function Find_Transformation_For_Function
-     (Func : Natural; Found : out Boolean) return Transformation_Id;
+      (Func : Natural; Found : out Boolean) return Transformation_Id;
 
    function Transaction_Count return Natural;
+
+   function Add_Layout_Guard
+     (Transform : Transformation_Id; Kind : Layout_Guard_Kind;
+      Layout_Id : Natural; Expected_Epoch : Natural := 0;
+      Expected_Lid : Natural := 0) return Natural;
+
+   function Layout_Guard_Is_Valid (Guard_Id : Natural) return Boolean;
+
+   procedure Invalidate_Layout_Guard (Guard_Id : Natural);
+
+   function Any_Layout_Guard_Invalid (Transform : Transformation_Id)
+      return Boolean;
 
 end Lang.VM.Transformation;

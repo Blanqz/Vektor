@@ -54,6 +54,14 @@ package body Lang.VM.Transformation is
    Objects : Object_Table :=
      (others => (Id => 0, Handle => 0, Pinned => False));
 
+   type Layout_Guard_Table is array (0 .. Max_Layout_Guards - 1)
+     of Layout_Guard_Record;
+   Layout_Guards : Layout_Guard_Table :=
+     (others => (Id => 0, Kind => LG_Layout_Epoch, Layout_Id => 0,
+                 Expected_Epoch => 0, Expected_Lid => 0,
+                 Status => LG_Retired, Transform => 0));
+   Next_Layout_Guard : Natural := 0;
+
    Next_Transform  : Transformation_Id := Transformation_Id'First;
    Next_Guard      : Guard_Id := Guard_Id'First;
    Next_Assumption : Assumption_Id := Assumption_Id'First;
@@ -238,6 +246,54 @@ package body Lang.VM.Transformation is
    begin
       Guards (Guard).Status := Guard_Invalid;
    end Invalidate_Guard;
+
+   function Add_Layout_Guard
+     (Transform : Transformation_Id; Kind : Layout_Guard_Kind;
+      Layout_Id : Natural; Expected_Epoch : Natural := 0;
+      Expected_Lid : Natural := 0) return Natural is
+      Id : Natural;
+   begin
+      if Next_Layout_Guard >= Max_Layout_Guards then
+         return 0;
+      end if;
+      Id := Next_Layout_Guard;
+      Next_Layout_Guard := Next_Layout_Guard + 1;
+      Layout_Guards (Id).Id := Id;
+      Layout_Guards (Id).Kind := Kind;
+      Layout_Guards (Id).Layout_Id := Layout_Id;
+      Layout_Guards (Id).Expected_Epoch := Expected_Epoch;
+      Layout_Guards (Id).Expected_Lid := Expected_Lid;
+      Layout_Guards (Id).Status := LG_Active;
+      Layout_Guards (Id).Transform := Transform;
+      return Id;
+   end Add_Layout_Guard;
+
+   function Layout_Guard_Is_Valid (Guard_Id : Natural) return Boolean is
+   begin
+      if Guard_Id >= 0 and then Guard_Id < Next_Layout_Guard then
+         return Layout_Guards (Guard_Id).Status = LG_Active;
+      end if;
+      return False;
+   end Layout_Guard_Is_Valid;
+
+   procedure Invalidate_Layout_Guard (Guard_Id : Natural) is
+   begin
+      if Guard_Id >= 0 and then Guard_Id < Next_Layout_Guard then
+         Layout_Guards (Guard_Id).Status := LG_Invalid;
+      end if;
+   end Invalidate_Layout_Guard;
+
+   function Any_Layout_Guard_Invalid (Transform : Transformation_Id)
+      return Boolean is
+   begin
+      for G in 0 .. Next_Layout_Guard - 1 loop
+         if Layout_Guards (G).Transform = Transform and then
+           Layout_Guards (G).Status = LG_Invalid then
+            return True;
+         end if;
+      end loop;
+      return False;
+   end Any_Layout_Guard_Invalid;
 
    procedure Invalidate_By_Tag (Tag : Unsigned_64) is
    begin

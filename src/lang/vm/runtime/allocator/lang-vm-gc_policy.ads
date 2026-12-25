@@ -36,6 +36,10 @@ package Lang.VM.Gc_Policy is
 
    type Region_Array is array (Region_Id) of Region;
 
+   type CMC_Barrier_Discipline is (CMC_SBA, CMC_IUA, CMC_None);
+   type CMC_Memory_Order is (CMC_Relaxed, CMC_Acquire, CMC_Release, CMC_Acq_Rel, CMC_Seq_Cst);
+   type CMC_Reclamation_Proof_Status is (CMC_Unproven, CMC_Proven, CMC_Failed);
+
    type Params is record
       Strategy         : Strategy_Kind       := Strat_StopTheWorld;
       Promotion        : Positive range 1 .. 4    := 1;
@@ -57,8 +61,22 @@ package Lang.VM.Gc_Policy is
       Evacuation_Threshold : Long_Float         := 0.75;   
       Compaction_Enabled : Boolean                := False;  
       Compaction_Threshold : Long_Float          := 0.5;     
-      Compaction_Pause_Budget : Natural          := 100000000; 
+      Compaction_Pause_Budget : Natural          := 100000000;
+      Adaptive_Sizing    : Boolean               := False;
+      Min_Buffer_Size    : Natural               := 64;
+      Max_Buffer_Size    : Natural               := 4096;
+       Fragmentation_Target : Long_Float          := 0.30;
+       Retention_Pct          : Natural range 0 .. 100 := 75;
+       Hysteresis_High        : Long_Float          := 0.80;
+       Hysteresis_Low         : Long_Float          := 0.30;
    end record;
+
+   CMC_Enabled             : Boolean := False;
+   CMC_Barrier_Disc        : CMC_Barrier_Discipline := CMC_None;
+   CMC_Write_Mem_Order     : CMC_Memory_Order := CMC_Relaxed;
+   CMC_Read_Mem_Order      : CMC_Memory_Order := CMC_Relaxed;
+   CMC_Reclamation_Proof   : CMC_Reclamation_Proof_Status := CMC_Unproven;
+   CMC_Gated               : Boolean := True;
 
    Baseline : constant Params :=
         (Strategy => Strat_StopTheWorld, Promotion => 1, Minors_Per_Major => 9, Growth_Pct => 200,
@@ -68,13 +86,17 @@ package Lang.VM.Gc_Policy is
           Region_Class_Hint => Rc_None,
          Survival_Promo => False, Survival_High => 0.80, Survival_Low => 0.30,
          Evacuation_Threshold => 0.75,
-         Compaction_Enabled => False, Compaction_Threshold => 0.5, Compaction_Pause_Budget => 100000000);
+         Compaction_Enabled => False, Compaction_Threshold => 0.5, Compaction_Pause_Budget => 100000000,
+         Adaptive_Sizing => False, Min_Buffer_Size => 64, Max_Buffer_Size => 4096,
+         Fragmentation_Target => 0.30, Retention_Pct => 75,
+         Hysteresis_High => 0.80, Hysteresis_Low => 0.30);
 
    function Same (A, B : Params) return Boolean;
 
    Str_Bytes : constant := 48;
    Obj_Bytes : constant := 48;
    Box_Bytes : constant := 16;
+   Large_Buffer_Threshold : constant Natural := 1024;
 
    function Low (Free, Cap : Natural; Shift : Natural) return Boolean;
 
@@ -117,6 +139,8 @@ package Lang.VM.Gc_Policy is
     private
        Cur : Params := Baseline;
        Ep  : Natural := 0;
-    end Store;
+     end Store;
+
+   GC_Store : Store;
 
 end Lang.VM.Gc_Policy;

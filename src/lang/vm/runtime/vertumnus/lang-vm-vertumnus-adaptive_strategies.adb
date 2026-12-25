@@ -21,12 +21,21 @@ package body Lang.VM.Vertumnus.Adaptive_Strategies is
    Versions : Version_Table (1 .. 256) := (others => (Func_Id => 0, Guard_Value => 0, Version_Id => 0));
    Version_Count : Natural := 0;
 
+   type Workload_State is record
+      Signals       : Workload_Signals;
+      Class         : Workload_Class := Wc_Unknown;
+      Last_Classified_Ns : Long_Float := 0.0;
+      Confidence    : Long_Float := 0.0;
+   end record;
+
+   Workload_History : Workload_State;
+
    function Detect_Hot_Paths (S : Observation.Summary; C : State.Controller;
-                               Max_Paths : Positive := 8) return Hot_Path_Table is
+                                Max_Paths : Positive := 8) return Hot_Path_Table is
       Result : Hot_Path_Table (1 .. Max_Paths) := (others => (Kind => HP_Allocation, Func_Id => 0,
-                                                              Call_Site => 0, Hit_Count => 0,
-                                                              Last_Hit => 0, Threshold => 0,
-                                                              Active => False));
+                                                               Call_Site => 0, Hit_Count => 0,
+                                                               Last_Hit => 0, Threshold => 0,
+                                                               Active => False));
       Count  : Natural := 0;
    begin
       if S.Alloc_Rate > 1_000_000.0 and then Count < Max_Paths then
@@ -114,5 +123,117 @@ package body Lang.VM.Vertumnus.Adaptive_Strategies is
       end loop;
       return 0;   
    end Select_Version;
+
+   procedure Record_Pass_Signals (P : Lang.VM.Machine.Process_Access;
+                                  Allocs : Natural; Alloc_Bytes : Natural;
+                                  Young_Seen : Natural; Young_Survived : Natural;
+                                  Promoted : Natural; Pause_Ns : Natural;
+                                  Fragmentation : Long_Float := 0.0) is
+   begin
+      Workload_History.Signals.Allocation_Rate := Allocs;
+      Workload_History.Signals.Alloc_Bytes := Alloc_Bytes;
+      if Young_Seen > 0 then
+         Workload_History.Signals.Survival_Rate :=
+           Long_Float (Young_Survived) / Long_Float (Young_Seen);
+      end if;
+      if Allocs > 0 then
+         Workload_History.Signals.Promotion_Rate :=
+           Long_Float (Promoted) / Long_Float (Allocs);
+      end if;
+      Workload_History.Signals.Pause_Time_Ns := Long_Float (Pause_Ns);
+      Workload_History.Signals.Fragmentation := Fragmentation;
+      Workload_History.Signals.Window_Ns := Long_Float (Pause_Ns);
+   end Record_Pass_Signals;
+
+   function Classify_Workload (P : Lang.VM.Machine.Process_Access) return Workload_Class is
+      S : Workload_Signals := Workload_History.Signals;
+   begin
+      if S.Allocation_Rate = 0 then
+         return Wc_Unknown;
+      end if;
+      if S.Survival_Rate < 0.10 then
+         return Wc_Short_Lived;
+      elsif S.Survival_Rate > 0.80 then
+         return Wc_Long_Lived;
+      elsif S.Large_Object_Pct > 0.30 then
+         return Wc_Large_Object;
+      elsif S.Promotion_Rate > 0.50 then
+         return Wc_Bursty;
+      else
+         return Wc_Mixed;
+      end if;
+   end Classify_Workload;
+
+   function Compute_GC_Policy_Hint (P : Lang.VM.Machine.Process_Access;
+                                    Cur : Lang.VM.Gc_Policy.Params)
+                                     return GC_Policy_Hint is
+      Decision : GC_Policy_Hint;
+      Wc       : Workload_Class := Classify_Workload (P);
+   begin
+      Decision.Strategy := Cur.Strategy;
+      Decision.Promotion := Cur.Promotion;
+      Decision.Minors_Per_Major := Cur.Minors_Per_Major;
+      Decision.Growth_Pct := Cur.Growth_Pct;
+      Decision.Growth_Base := Cur.Growth_Base;
+      Decision.Mark_Workers := Cur.Mark_Workers;
+      Decision.Confidence := Workload_History.Confidence;
+
+      case Wc is
+         when Wc_Short_Lived =>
+            Decision.Minors_Per_Major := Natural'Max (4, Cur.Minors_Per_Major - 2);
+            Decision.Promotion := Natural'Max (1, Cur.Promotion - 1);
+            Decision.Growth_Pct := Natural'Min (300, Cur.Growth_Pct + 50);
+            Decision.Reason := "short-lived workload: frequent minors, lower promotion";
+            Decision.Confidence := 0.8;
+
+         when Wc_Long_Lived =>
+            Decision.Minors_Per_Major := Natural'Min (16, Cur.Minors_Per_Major + 4);
+            Decision.Promotion := Natural'Min (4, Cur.Promotion + 1);
+            Decision.Growth_Pct := Natural'Max (150, Cur.Growth_Pct - 50);
+            Decision.Reason := "long-lived workload: fewer minors, higher promotion";
+            Decision.Confidence := 0.8;
+
+         when Wc_Bursty =>
+            Decision.Growth_Base := Natural'Min (4096, Cur.Growth_Base * 2);
+            Decision.Mark_Workers := Natural'Min (4, Cur.Mark_Workers + 2);
+            Decision.Reason := "bursty workload: larger growth base, parallel marking";
+            Decision.Confidence := 0.7;
+
+         when Wc_Large_Object =>
+            Decision.Growth_Pct := Natural'Min (400, Cur.Growth_Pct + 100);
+            Decision.Reason := "large-object workload: larger growth";
+            Decision.Confidence := 0.7;
+
+         when Wc_Mixed =>
+            Decision.Reason := "mixed workload: keep baseline policy";
+            Decision.Confidence := 0.5;
+
+         when Wc_Unknown =>
+            Decision.Reason := "unknown workload: keep baseline policy";
+            Decision.Confidence := 0.0;
+      end case;
+
+      Workload_History.Class := Wc;
+      return Decision;
+   end Compute_GC_Policy_Hint;
+
+   function Current_Class (P : Lang.VM.Machine.Process_Access) return Workload_Class is
+   begin
+      return Workload_History.Class;
+   end Current_Class;
+
+   procedure Apply_Policy (M : Lang.VM.Machine.Machine;
+                           P : Lang.VM.Machine.Process_Access;
+                           Hint : GC_Policy_Hint) is
+      Cur : Lang.VM.Gc_Policy.Params := M.Shared.Policy.Current;
+   begin
+      Cur.Strategy         := Hint.Strategy;
+      Cur.Promotion        := Hint.Promotion;
+      Cur.Minors_Per_Major := Hint.Minors_Per_Major;
+      Cur.Growth_Pct       := Hint.Growth_Pct;
+      Cur.Growth_Base      := Hint.Growth_Base;
+      Cur.Mark_Workers     := Hint.Mark_Workers;
+      M.Shared.Policy.Set (Cur);
+   end Apply_Policy;
 
 end Lang.VM.Vertumnus.Adaptive_Strategies;

@@ -7,7 +7,7 @@ separate (Lang.VM.Allocator)
          return;
       end if;
       L := Lang.VM.Text.Length (Text_Of (P, Slot));
-      if L < Large_Buffer_Threshold then
+      if L < Lang.VM.Gc_Policy.Large_Buffer_Threshold then
          return;
       end if;
       Buf_Id := Alloc_Large_Buffer (P);

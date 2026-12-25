@@ -1,4 +1,5 @@
 with Lang.VM.Gc_Policy;
+with Lang.VM.Region_Buffer;
 with Ada.Unchecked_Deallocation;
 with Ada.Containers.Vectors;
 with Ada.Containers.Doubly_Linked_Lists;
@@ -79,6 +80,9 @@ package Lang.VM.Machine is
        Buf_Id : Natural := 0;
        Gen    : Natural := 0;
        Fwd    : Natural := 0;
+       Logical_Id : Natural := 0;
+       Layout_Id  : Natural := 0;
+       Epoch      : Natural := 0;
    end record;
    Str_Chunk_Size : constant := 2;
    type Str_Chunk is array (1 .. Str_Chunk_Size) of aliased Str_Entry;
@@ -109,6 +113,9 @@ package Lang.VM.Machine is
       Gen       : Natural := 0;
       Remembered : Boolean := False;
       Fwd       : Natural := 0;
+      Logical_Id : Natural := 0;
+      Layout_Id  : Natural := 0;
+      Epoch      : Natural := 0;
    end record;
    Obj_Chunk_Size : constant := 64;
    type Obj_Chunk is array (1 .. Obj_Chunk_Size) of aliased Obj_Entry;
@@ -139,6 +146,9 @@ package Lang.VM.Machine is
       Pinned  : Boolean := False;
       Gen     : Natural := 0;
       Fwd     : Natural := 0;
+      Logical_Id : Natural := 0;
+      Layout_Id  : Natural := 0;
+      Epoch      : Natural := 0;
    end record;
    Box_Chunk_Size : constant := 2;
    type Box_Chunk is array (1 .. Box_Chunk_Size) of aliased Box_Entry;
@@ -270,12 +280,23 @@ package Lang.VM.Machine is
            Shadow_Barrier_Misses : Natural := 0;
            Handshake_Deadline : Natural := 0;
            Handshake_Acked    : Boolean := False;
-           Min_Dirty_Depth    : Natural := 0;
-           Spec_Sample_Active : Boolean := False;
-           Spec_Sample_Depth  : Natural := 0;
-           Spec_Sample_Slice  : Natural := 0;
-           Spec_Sample_Owner  : Natural := 0;
-           Spec_Sample_Start  : Ada.Real_Time.Time := Ada.Real_Time.Time_First;
+         Min_Dirty_Depth    : Natural := 0;
+         Spec_Sample_Active : Boolean := False;
+         Spec_Sample_Depth  : Natural := 0;
+         Spec_Sample_Slice  : Natural := 0;
+         Spec_Sample_Owner  : Natural := 0;
+          Spec_Sample_Start  : Ada.Real_Time.Time := Ada.Real_Time.Time_First;
+          Next_Logical_Id    : Natural := 1;
+
+          Region_Buffers     : Lang.VM.Region_Buffer.Buffer_Table (1 .. 4) := (others => <>);
+          Buffer_Top         : Natural := 0;
+          Next_Buffer_Id     : Natural := 1;
+
+          PCMM_Extent_Id     : Natural := 0;
+          PCMM_Reserved      : Natural := 0;
+          PCMM_Committed     : Natural := 0;
+          PCMM_Live          : Natural := 0;
+          PCMM_Contract_Due  : Ada.Real_Time.Time := Ada.Real_Time.Time_First;
        end record;
 
    package Process_Vectors is new Ada.Containers.Vectors (Positive, Process_Access);

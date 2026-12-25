@@ -4,10 +4,15 @@ with Interfaces;
 with Lang.VM.Allocator.Mark_Helpers;
 with Lang.VM.Text;
 with Lang.VM.Vertumnus;
+with Lang.VM.Vertumnus.Adaptive_Strategies;
 with Lang.VM.Vertumnus.Transition_Manager;
+with Lang.VM.Layout_Conversion;
+with Lang.VM.Logical_Identity;
 with System; use System;
 with Ada.Unchecked_Conversion;
 
+with Lang.VM.Allocation_Site;
+with Lang.VM.PCMM;
 separate (Lang.VM.Allocator)
 procedure Collect (M : in out Lang.VM.Machine.Machine; Only : Process_Access) is
    Pol    : constant Lang.VM.Gc_Policy.Params := M.Shared.Policy.Current;
@@ -223,16 +228,17 @@ procedure Collect (M : in out Lang.VM.Machine.Machine; Only : Process_Access) is
                         Promoted := Promoted + 1;
                      end if;
                   end if;
-               elsif Major or else Is_Young then
-                  if Str_At (P, I).Large and then Str_At (P, I).Buf_Id > 0 then
-                     Release_Large_Buffer (P, Str_At (P, I).Buf_Id);
-                  end if;
-                  Str_At (P, I).In_Use := False;
-                  Freed := Freed + 1;
-                  Freed_Bytes := Freed_Bytes + Lang.VM.Gc_Policy.Str_Bytes;
-                  Lang.VM.Text.Release (Str_At (P, I).Chars);
-                  Str_At (P, I).Large := False;
-                  Str_At (P, I).Buf_Id := 0;
+                elsif Major or else Is_Young then
+                   if Str_At (P, I).Large and then Str_At (P, I).Buf_Id > 0 then
+                      Release_Large_Buffer (P, Str_At (P, I).Buf_Id);
+                   end if;
+                   Lang.VM.Logical_Identity.Retire_Logical_Id (P, I);
+                   Str_At (P, I).In_Use := False;
+                   Freed := Freed + 1;
+                   Freed_Bytes := Freed_Bytes + Lang.VM.Gc_Policy.Str_Bytes;
+                   Lang.VM.Text.Release (Str_At (P, I).Chars);
+                   Str_At (P, I).Large := False;
+                   Str_At (P, I).Buf_Id := 0;
                end if;
             end;
          end if;
@@ -256,14 +262,15 @@ procedure Collect (M : in out Lang.VM.Machine.Machine; Only : Process_Access) is
                         Promoted := Promoted + 1;
                      end if;
                   end if;
-               elsif Major or else Is_Young then
-                  Obj_At (P, I).In_Use := False;
-                  Freed := Freed + 1;
-                  Freed_Bytes := Freed_Bytes + Lang.VM.Gc_Policy.Obj_Bytes;
-                  Obj_At (P, I).Count := 0;
-                  Lang.VM.Text.Release (Obj_At (P, I).Type_Name);
-                  Recycle_Fields (M, Obj_At (P, I).Fields);
-                  Obj_At (P, I).Fields := null;
+                elsif Major or else Is_Young then
+                   Lang.VM.Logical_Identity.Retire_Logical_Id (P, I);
+                   Obj_At (P, I).In_Use := False;
+                   Freed := Freed + 1;
+                   Freed_Bytes := Freed_Bytes + Lang.VM.Gc_Policy.Obj_Bytes;
+                   Obj_At (P, I).Count := 0;
+                   Lang.VM.Text.Release (Obj_At (P, I).Type_Name);
+                   Recycle_Fields (M, Obj_At (P, I).Fields);
+                   Obj_At (P, I).Fields := null;
                end if;
             end;
          end if;
@@ -287,11 +294,12 @@ procedure Collect (M : in out Lang.VM.Machine.Machine; Only : Process_Access) is
                         Promoted := Promoted + 1;
                      end if;
                   end if;
-               elsif Major or else Is_Young then
-                  Box_At (P, I).In_Use := False;
-                  Freed := Freed + 1;
-                  Freed_Bytes := Freed_Bytes + Lang.VM.Gc_Policy.Box_Bytes;
-                  Box_At (P, I).Value := 0;
+                elsif Major or else Is_Young then
+                   Lang.VM.Logical_Identity.Retire_Logical_Id (P, I);
+                   Box_At (P, I).In_Use := False;
+                   Freed := Freed + 1;
+                   Freed_Bytes := Freed_Bytes + Lang.VM.Gc_Policy.Box_Bytes;
+                   Box_At (P, I).Value := 0;
                end if;
             end;
          end if;
@@ -827,4 +835,29 @@ begin
     end if;
 
     Lang.VM.Vertumnus.On_Collection_End (M, Sample);
+    Lang.VM.Vertumnus.Adaptive_Strategies.Record_Pass_Signals
+      (P, Sample.Allocs, Sample.Alloc_Bytes,
+       Sample.Young_Seen, Sample.Young_Survived,
+       Sample.Promoted, Natural (Sample.Pause_Ns),
+       Sample.Fragmentation_Ratio);
+
+    Lang.VM.Allocation_Site.Classify_Site (1);
+    Lang.VM.Allocation_Site.Compute_Region_Hints;
+
+    declare
+      Hint : constant Lang.VM.Vertumnus.Adaptive_Strategies.GC_Policy_Hint :=
+        Lang.VM.Vertumnus.Adaptive_Strategies.Compute_GC_Policy_Hint (P, Pol);
+    begin
+      Lang.VM.Vertumnus.Adaptive_Strategies.Apply_Policy (M, P, Hint);
+    end;
+
+    Lang.VM.PCMM.Contract_Reservation (P);
+
+    if Lang.VM.Layout_Conversion.Migration_Eligible (P, 1, 1) then
+      declare
+        Migrated : Boolean := Lang.VM.Layout_Conversion.Migrate_Layout (P, 1, 0, 1);
+      begin
+        null;
+      end;
+    end if;
 end Collect;
