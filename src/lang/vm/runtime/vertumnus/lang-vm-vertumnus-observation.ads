@@ -35,6 +35,7 @@ package Lang.VM.Vertumnus.Observation is
       Ref_Var           : Long_Float := 0.0;
       Alloc_Var         : Long_Float := 0.0;
       N_Survival        : Natural := 0;
+      Region_Survival   : Long_Float := 0.0;  
       J_Terms           : Terms;             
    end record;
 
@@ -81,6 +82,8 @@ private
       Surv_N         : Natural := 0;
       Surv_Sum       : Long_Float := 0.0;
       Surv_Sq        : Long_Float := 0.0;
+      Region_Surv_Sum : Long_Float := 0.0;
+      Region_Surv_N   : Natural := 0;
       Ref_N          : Natural := 0;
       Ref_Sum        : Long_Float := 0.0;
       Ref_Sq         : Long_Float := 0.0;

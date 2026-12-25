@@ -38,6 +38,53 @@ package body Lang.VM.Vertumnus.Policy_Controller is
    function Violates (T : Observation.Terms; L : Policy.Limits) return Boolean is
      (T.L_Pause_Ms > L.L_Max_Ms or else T.M_Over > L.M_Max or else T.Util < L.U_Min);
 
+   procedure Adjust_Survival_Promo (C : in out State.Controller; S : Observation.Summary) is
+      Over : constant Policy.Promo_Override := Policy.Promo_Override_Of (C.Profile);
+      Survival_Metric : Long_Float;
+   begin
+      if not Over.Enabled then
+         return;
+      end if;
+      if S.Region_Survival > 0.0 then
+         Survival_Metric := S.Region_Survival;
+      elsif S.N_Survival > 0 then
+         Survival_Metric := S.Survival;
+      else
+         return;
+      end if;
+      if C.Survival_Promo_Active and then C.Windows - C.Survival_Promo_Last_Adj < 4 then
+         return;
+      end if;
+      C.Survival_Hist_N := C.Survival_Hist_N + 1;
+      C.Survival_Hist_Sum := C.Survival_Hist_Sum + Survival_Metric;
+      C.Survival_Hist_Sq := C.Survival_Hist_Sq + Survival_Metric * Survival_Metric;
+      declare
+         Avg : constant Long_Float := C.Survival_Hist_Sum / Long_Float (C.Survival_Hist_N);
+      begin
+         if Avg > Over.Survival_High then
+            if C.Active < Policy.Id_Range'Last then
+               C.Survival_Promo_Active := True;
+               C.Survival_Promo_Last_Adj := C.Windows;
+               Write (Dec_Noop, C.Windows, 0, Policy.Profile_Name (C.Profile), C.Active, C.Active,
+                      "promo", "survival-high",
+                      Avg, 0.0, 0.0, "survival-promotion",
+                      "survival " & Long_Float'Image (Avg) & " above " & Long_Float'Image (Over.Survival_High)
+                      & "; consider higher promotion threshold");
+            end if;
+         elsif Avg < Over.Survival_Low then
+            if C.Active > 0 then
+               C.Survival_Promo_Active := True;
+               C.Survival_Promo_Last_Adj := C.Windows;
+               Write (Dec_Noop, C.Windows, 0, Policy.Profile_Name (C.Profile), C.Active, C.Active,
+                      "promo", "survival-low",
+                      Avg, 0.0, 0.0, "survival-promotion",
+                      "survival " & Long_Float'Image (Avg) & " below " & Long_Float'Image (Over.Survival_Low)
+                      & "; consider lower promotion threshold");
+            end if;
+         end if;
+      end;
+   end Adjust_Survival_Promo;
+
    function Blend (Old, New_T : Observation.Terms) return Observation.Terms is
       A : constant Long_Float := 0.25;
    begin
@@ -377,6 +424,7 @@ package body Lang.VM.Vertumnus.Policy_Controller is
             C.Ref := S.J_Terms;
             C.Ref_Set := True;
          end if;
+         Adjust_Survival_Promo (C, S);
       end if;
 
       case C.Mode is

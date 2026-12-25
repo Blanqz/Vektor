@@ -661,22 +661,70 @@ begin
    for I in 1 .. P.Obj_Cap loop
       if Obj_At (P, I).In_Use then Live_Total := Live_Total + 1; end if;
    end loop;
-   for I in 1 .. P.Box_Cap loop
-      if Box_At (P, I).In_Use then Live_Total := Live_Total + 1; end if;
-   end loop;
+    for I in 1 .. P.Box_Cap loop
+       if Box_At (P, I).In_Use then Live_Total := Live_Total + 1; end if;
+    end loop;
 
-   P.Live_After := Live_Total;
-   if Major then
-      P.Live_After_Major := Live_Total;
-      P.Live_Hint := Live_Total;
-      P.Minors_Since_Major := 0;
-      P.Allocs_Since_Major := 0;
-   else
-      P.Minors_Since_Major := P.Minors_Since_Major + 1;
-      P.Allocs_Since_Major := P.Allocs_Since_Major + P.Allocs_Since_GC;
-   end if;
+    P.Live_After := Live_Total;
+    if Major then
+       P.Live_After_Major := Live_Total;
+       P.Live_Hint := Live_Total;
+       P.Minors_Since_Major := 0;
+       P.Allocs_Since_Major := 0;
+    else
+       P.Minors_Since_Major := P.Minors_Since_Major + 1;
+       P.Allocs_Since_Major := P.Allocs_Since_Major + P.Allocs_Since_GC;
+    end if;
 
-   Rebuild_Remembered (P);
+    for R in Region_Id loop
+       if not P.Regions (R).Active then
+          exit;
+       end if;
+       declare
+          Live_Before : constant Natural := P.Regions (R).Live_Count;
+          Live_After  : Natural := 0;
+       begin
+          for I in P.Regions (R).Obj_Start .. P.Regions (R).Obj_End loop
+             if Obj_At (P, I).In_Use then
+                Live_After := Live_After + 1;
+             end if;
+          end loop;
+          for I in P.Regions (R).Str_Start .. P.Regions (R).Str_End loop
+             if Str_At (P, I).In_Use then
+                Live_After := Live_After + 1;
+             end if;
+          end loop;
+          for I in P.Regions (R).Box_Start .. P.Regions (R).Box_End loop
+             if Box_At (P, I).In_Use then
+                Live_After := Live_After + 1;
+             end if;
+          end loop;
+          if Live_Before > 0 then
+             P.Regions (R).Survival_Rate := Long_Float (Live_After) / Long_Float (Live_Before);
+          else
+             P.Regions (R).Survival_Rate := 0.0;
+          end if;
+           P.Regions (R).Live_Count := Live_After;
+        end;
+     end loop;
+     declare
+        Surv_Sum : Long_Float := 0.0;
+        Surv_N   : Natural := 0;
+     begin
+        for R in Region_Id loop
+           if not P.Regions (R).Active then
+              exit;
+           end if;
+           Surv_Sum := Surv_Sum + P.Regions (R).Survival_Rate;
+           Surv_N := Surv_N + 1;
+        end loop;
+        if Surv_N > 0 then
+           Sample.Region_Survival_Rate := Surv_Sum / Long_Float (Surv_N);
+        end if;
+        Sample.Region_Count_Used := Surv_N;
+     end;
+
+    Rebuild_Remembered (P);
 
    Pause_Ns := Ns (Ada.Real_Time."-" (Ada.Real_Time.Clock, Pause_T0));
 

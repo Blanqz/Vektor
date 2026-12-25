@@ -53,8 +53,6 @@ package Lang.VM.Vertumnus.State is
       Persist         : Natural := 0;       
       Breach          : Natural := 0;       
       Predicted       : Long_Float := 1.0;  
-      -- the trial alternates between the candidate and the known good policy, one window each. a candidate window is compared against the known good
-      -- window that follows it.
       Side_Cand       : Boolean := True;   
       Block_Sum       : Observation.Terms;  
       Block_N         : Natural := 0;
@@ -78,6 +76,12 @@ package Lang.VM.Vertumnus.State is
       Violation_Total : Natural := 0;
       Overhead_Ns     : Interfaces.Unsigned_64 := 0;
       Wall_Ns         : Interfaces.Unsigned_64 := 0;
+
+      Survival_Promo_Active   : Boolean := False;
+      Survival_Promo_Last_Adj : Natural := 0;
+      Survival_Hist_N         : Natural := 0;
+      Survival_Hist_Sum       : Long_Float := 0.0;
+      Survival_Hist_Sq        : Long_Float := 0.0;
    end record;
 
    Overhead_Ceiling : constant Long_Float := 0.05;   

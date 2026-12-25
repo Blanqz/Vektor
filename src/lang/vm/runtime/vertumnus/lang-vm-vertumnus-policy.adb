@@ -90,15 +90,47 @@ package body Lang.VM.Vertumnus.Policy is
       end case;
    end Required_Persistence;
 
-   function Max_Trial_Windows (P : Profile_Kind) return Positive is
-   begin
-      case P is
-         when Prof_Throughput  => return 6;
-         when Prof_Latency     => return 12;
-         when Prof_Footprint   => return 10;
-         when Prof_Balanced    => return 8;
-         when Prof_Constrained => return 16;
-      end case;
-   end Max_Trial_Windows;
+    function Max_Trial_Windows (P : Profile_Kind) return Positive is
+    begin
+       case P is
+          when Prof_Throughput  => return 6;
+          when Prof_Latency     => return 12;
+          when Prof_Footprint   => return 10;
+          when Prof_Balanced    => return 8;
+          when Prof_Constrained => return 16;
+       end case;
+    end Max_Trial_Windows;
+
+    function Promo_Override_Of (P : Profile_Kind) return Promo_Override is
+    begin
+       case P is
+          when Prof_Throughput  =>
+             return (Enabled => True, Survival_High => 0.75, Survival_Low => 0.35,
+                     Min_Promo => 1, Max_Promo => 4);
+          when Prof_Latency     =>
+             return (Enabled => True, Survival_High => 0.85, Survival_Low => 0.40,
+                     Min_Promo => 2, Max_Promo => 4);
+          when Prof_Footprint   =>
+             return (Enabled => True, Survival_High => 0.70, Survival_Low => 0.25,
+                     Min_Promo => 1, Max_Promo => 3);
+          when Prof_Balanced    =>
+             return (Enabled => True, Survival_High => 0.80, Survival_Low => 0.30,
+                     Min_Promo => 1, Max_Promo => 4);
+          when Prof_Constrained =>
+             return (Enabled => False, Survival_High => 0.80, Survival_Low => 0.30,
+                     Min_Promo => 1, Max_Promo => 4);
+       end case;
+    end Promo_Override_Of;
+
+     function Region_Class_Select_Of (P : Profile_Kind) return Region_Class_Select is
+     begin
+        case P is
+           when Prof_Throughput  => return Rcs_Persistent;
+           when Prof_Latency     => return Rcs_None;
+           when Prof_Footprint   => return Rcs_Transient;
+           when Prof_Balanced    => return Rcs_None;
+           when Prof_Constrained => return Rcs_Transient;
+        end case;
+     end Region_Class_Select_Of;
 
 end Lang.VM.Vertumnus.Policy;

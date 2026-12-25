@@ -61,9 +61,13 @@ package body Lang.VM.Vertumnus.Observation is
 
       if S.Young_Seen > 0 then
          Survival := Long_Float (S.Young_Survived) / Long_Float (S.Young_Seen);
-         A.Surv_N := A.Surv_N + 1;
-         A.Surv_Sum := A.Surv_Sum + Survival;
-         A.Surv_Sq := A.Surv_Sq + Survival * Survival;
+      A.Surv_N := A.Surv_N + 1;
+      A.Surv_Sum := A.Surv_Sum + Survival;
+      A.Surv_Sq := A.Surv_Sq + Survival * Survival;
+      if S.Region_Count_Used > 0 then
+         A.Region_Surv_Sum := A.Region_Surv_Sum + S.Region_Survival_Rate;
+         A.Region_Surv_N := A.Region_Surv_N + S.Region_Count_Used;
+      end if;
       end if;
       if S.Objects_Scanned > 0 then
          Refs_Per := Long_Float (S.Refs_Scanned) / Long_Float (S.Objects_Scanned);
@@ -102,11 +106,15 @@ package body Lang.VM.Vertumnus.Observation is
       Result.Alloc_Var := Sample_Var (A.Bytes_Sum, A.Bytes_Sq, A.N);
       Result.Promotion_Rate := Long_Float (A.Promoted) * Long_Float (Lang.VM.Gc_Policy.Obj_Bytes) / Wall_S;
 
-      if A.Surv_N > 0 then
-         Result.Survival := A.Surv_Sum / Long_Float (A.Surv_N);
-      end if;
-      Result.Survival_Var := Sample_Var (A.Surv_Sum, A.Surv_Sq, A.Surv_N);
-      Result.N_Survival := A.Surv_N;
+       if A.Surv_N > 0 then
+          Result.Survival := A.Surv_Sum / Long_Float (A.Surv_N);
+       end if;
+       Result.Survival_Var := Sample_Var (A.Surv_Sum, A.Surv_Sq, A.Surv_N);
+       Result.N_Survival := A.Surv_N;
+
+       if A.Region_Surv_N > 0 then
+          Result.Region_Survival := A.Region_Surv_Sum / Long_Float (A.Region_Surv_N);
+       end if;
 
       if A.Ref_N > 0 then
          Result.Ref_Density := A.Ref_Sum / Long_Float (A.Ref_N);
