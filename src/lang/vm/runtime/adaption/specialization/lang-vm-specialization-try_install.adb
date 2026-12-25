@@ -7,12 +7,16 @@ procedure Try_Install (Prog : in out Lang.VM.Code.Program; Callee : Natural; Pr 
    Txn      : Lang.VM.Transformation.Transaction_Id;
    Table    : Func_Array_Access;
 begin
+   The_Mutex.Acquire;
+
    if Pr.Arity = 0 or else Pr.Arity > Max_Arity then
+      The_Mutex.Release;
       Reject (Pr, Arity_Out_Of_Range);
       return;
    end if;
 
    if Src.Code = null then
+      The_Mutex.Release;
       Reject (Pr, No_Opportunity);
       return;
    end if;
@@ -24,16 +28,19 @@ begin
    end loop;
 
    if Eligible = 0 then
+      The_Mutex.Release;
       Reject (Pr, No_Opportunity);
       return;
    end if;
 
    if not Kernel_Eligible (Src.Code.all, Src.Frame_Size, Src.Limits) then
+      The_Mutex.Release;
       Reject (Pr, Not_Kernel);
       return;
    end if;
 
    if Live_Versions >= Max_Specializations then
+      The_Mutex.Release;
       Reject (Pr, Capacity);
       return;
    end if;
@@ -60,6 +67,7 @@ begin
       Object_Count => 0);
 
    if not Lang.VM.Transformation.Commit_Transaction (Txn) then
+      The_Mutex.Release;
       Reject (Pr, Legality);
       return;
    end if;
@@ -102,4 +110,5 @@ begin
    Pr.G_Min := Long_Long_Integer'Last;
    Live_Versions := Live_Versions + 1;
    Totals.Installed := Sat_Inc (Totals.Installed);
+   The_Mutex.Release;
 end Try_Install;

@@ -1,3 +1,4 @@
+with Ada.Real_Time;
 with Interfaces;
 with Lang.VM.Code;
 with Lang.VM.Machine;
@@ -40,6 +41,16 @@ package Lang.VM.Specialization is
 
    type Reg_Kind is (Reg_Undef, Reg_Int, Reg_Bool, Reg_Imm, Reg_Heap, Reg_Box);
 
+   type Reg_State_Array is array (0 .. Max_Kernel_Regs - 1) of Reg_Kind;
+   type Val_State_Array is array (0 .. Max_Kernel_Regs - 1) of Word;
+
+   protected type Profile_Mutex is
+      entry Acquire;
+      procedure Release;
+   private
+      Held : Boolean := False;
+   end Profile_Mutex;
+
    function Observing (Prog : Lang.VM.Code.Program; Callee : Natural) return Boolean;
    pragma Inline (Observing);
 
@@ -48,16 +59,20 @@ package Lang.VM.Specialization is
                         Arity     : Natural;
                         Args      : Arg_Array;
                         Target    : out Natural;
-                        Timed     : out Boolean);
+                        Timed     : out Boolean;
+                        P         : Lang.VM.Machine.Process_Access);
 
    procedure Note_Slice;
-   procedure Start_Sample (Depth : Natural);
-   procedure Note_Return (Depth : Natural);
+   procedure Start_Sample (P : Lang.VM.Machine.Process_Access; Depth : Natural);
+   procedure Note_Return (P : Lang.VM.Machine.Process_Access; Depth : Natural);
    pragma Inline (Note_Slice);
-   pragma Inline (Note_Return);
    pragma Inline (Start_Sample);
+   pragma Inline (Note_Return);
 
    function Kernel_Ready (Index : Natural) return Boolean;
+
+   function Kernel_Index_Of (Callee : Natural) return Natural;
+   pragma Inline (Kernel_Index_Of);
 
    procedure Run_Kernel (Index       : Natural;
                           Frame_Size  : Natural;
@@ -68,13 +83,17 @@ package Lang.VM.Specialization is
                           M           : in out Lang.VM.Machine.Machine;
                           P           : Lang.VM.Machine.Process_Access;
                           Status      : out Kernel_Status;
-                           Ret_Value   : out Word;
+                          Ret_Value   : out Word;
                           Ret_Is_Bool : out Boolean;
                           Resume_Pc   : out Natural;
-                          Cause       : out Deopt_Cause);
+                           Cause       : out Deopt_Cause;
+                           Out_Reg_Kind: out Reg_State_Array;
+                           Out_Reg_Value: out Val_State_Array);
 
-   function Reg_Kind_Of (R : Natural) return Reg_Kind;
-   function Reg_Value_Of (R : Natural) return Word;
+   function Reg_Kind_Of (R : Natural; Kinds : Reg_State_Array) return Reg_Kind;
+   function Reg_Value_Of (R : Natural; Vals : Val_State_Array) return Word;
+   pragma Inline (Reg_Kind_Of);
+   pragma Inline (Reg_Value_Of);
 
    procedure Note_Kernel (Index : Natural; Cause : Deopt_Cause);
 

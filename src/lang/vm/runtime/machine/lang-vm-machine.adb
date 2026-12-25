@@ -888,12 +888,24 @@ package body Lang.VM.Machine is
             Set_Status (M, P, Proc_Dead);
             return;
          end if;
-          D    := P.Depth;
-          Fr   := P.Frames (D);
-          Fn   := M.Prog.Funcs (Fr.Func);
-          Base := Fr.Base;
-          S    := P.Stack;
-          Pc   := Fr.Pc;
+            D    := P.Depth;
+            Fr   := P.Frames (D);
+            if Fr.Func >= 1 and then Fr.Func <= M.Prog.Funcs.all'Length then
+               Fn   := M.Prog.Funcs (Fr.Func);
+               P.Frames (D).Reg_Count := Fn.Frame_Size;
+            else
+              Set_Status (M, P, Proc_Dead);
+              return;
+           end if;
+           Base := Fr.Base;
+           S    := P.Stack;
+           Pc   := Fr.Pc;
+
+           if Base = 0 or else Base > P.Stack.all'Length
+             or else Base + Fr.Reg_Count - 1 > P.Stack.all'Length then
+              Set_Status (M, P, Proc_Dead);
+              return;
+           end if;
 
          Granted := P.Reductions;
          if P.Lim_Reductions = 0 and then P.Status = Proc_Runnable then
@@ -908,22 +920,25 @@ package body Lang.VM.Machine is
             end if;
             P.Reductions := P.Reductions - 1;
 
-            if Pc > Fn.Code.all'Length then
-               if Lang.VM.Specialization.Enabled then
-                  Lang.VM.Specialization.Note_Return (D);
-               end if;
+             if Pc > Fn.Code.all'Length then
+                if Lang.VM.Specialization.Enabled then
+                   Lang.VM.Specialization.Note_Return (P, D);
+                end if;
                P.Sp := Base;
                P.Depth := D - 1;
                if P.Depth = 0 then
                   Set_Status (M, P, Proc_Dead);
-                else
-                   D := P.Depth;
-                   Fr := P.Frames (D);
-                   Fn := M.Prog.Funcs (Fr.Func);
-                   Base := Fr.Base;
-                   S := P.Stack;
-                   Pc := Fr.Pc;
-                   Set_Frame_Dirty (P, D);
+                 else
+                    D := P.Depth;
+                    Fr := P.Frames (D);
+                    if Fr.Func >= 1 and then Fr.Func <= M.Prog.Funcs.all'Length then
+                       Fn := M.Prog.Funcs (Fr.Func);
+                       P.Frames (D).Reg_Count := Fn.Frame_Size;
+                       Base := Fr.Base;
+                      S := P.Stack;
+                      Pc := Fr.Pc;
+                      Set_Frame_Dirty (P, D);
+                   end if;
                 end if;
             elsif M.Jit_Threshold > 0 and then Fn.Jit /= null and then Lang.VM.Jit.Is_Compiled (Fn.Jit)
               and then not Just_Deopted and then not Interpreted_Only (P)
@@ -955,27 +970,36 @@ package body Lang.VM.Machine is
                      if P.Depth = 0 then
                         P.Result := RetVal;
                         Set_Status (M, P, Proc_Dead);
-                     elsif Fr.Has_Ret then
-                        P.Stack (P.Frames (P.Depth).Base + Fr.Ret_Dest) := RetVal;
-                        Set_Frame_Dirty (P, P.Depth);
+                            elsif Fr.Has_Ret then
+                               declare
+                                  Ret_Slot : constant Natural := P.Frames (P.Depth).Base + Fr.Ret_Dest;
+                                begin
+                                   if Ret_Slot >= 1 and then Ret_Slot <= P.Stack.all'Length then
+                                      P.Stack (Ret_Slot) := RetVal;
+                                   end if;
+                                end;
+                         Set_Frame_Dirty (P, P.Depth);
                      end if;
                      if P.Depth > 0 then
                         D := P.Depth;
                         Fr := P.Frames (D);
-                        Fn := M.Prog.Funcs (Fr.Func);
-                        Base := Fr.Base;
-                        S := P.Stack;
-                        Pc := Fr.Pc;
-                     end if;
-                   elsif Resume_At = Lang.VM.Jit.Resumed_In_Frame then
-                      D := P.Depth;
-                      Fr := P.Frames (D);
-                      Fn := M.Prog.Funcs (Fr.Func);
-                      Base := Fr.Base;
-                      S := P.Stack;
-                      Pc := Fr.Pc;
-                      Just_Deopted := True;
-                      Set_Frame_Dirty (P, D);
+                         if Fr.Func >= 1 and then Fr.Func <= M.Prog.Funcs.all'Length then
+                            Fn := M.Prog.Funcs (Fr.Func);
+                            P.Frames (D).Reg_Count := Fn.Frame_Size;
+                            Base := Fr.Base;
+                            S := P.Stack;
+                            Pc := Fr.Pc;
+                         end if;
+                      end if;
+                    elsif Resume_At = Lang.VM.Jit.Resumed_In_Frame then
+                       D := P.Depth;
+                       Fr := P.Frames (D);
+                       if Fr.Func >= 1 and then Fr.Func <= M.Prog.Funcs.all'Length then
+                          Fn := M.Prog.Funcs (Fr.Func);
+                          P.Frames (D).Reg_Count := Fn.Frame_Size;
+                          Base := Fr.Base;
+                         Set_Frame_Dirty (P, D);
+                      end if;
                   else
                      if M.Jit_Deopts and then Resume_At + 1 <= Fn.Code.all'Last then
                         Lang.VM.Jit.Count_Deopt (Fr.Func, Fn.Code.all (Resume_At + 1).Op'Image);
@@ -1009,6 +1033,7 @@ package body Lang.VM.Machine is
                   if Ins.Safepoint and then P.GC_Pending then
                      P.Frames (P.Depth).Pc := Pc - 1;
                      Maybe_GC_At_Safepoint (M, P);
+                     S := P.Stack;
                   end if;
 
                   Done := False;
@@ -1043,13 +1068,17 @@ package body Lang.VM.Machine is
                         S (Base + Ins.Dest) := Make_Bool (Ins.Imm_Bool);
                         Done := True;
 
-                     when Op_Const_Int =>
-                        if Ins.Imm_Int >= -2 ** 60 and then Ins.Imm_Int <= 2 ** 60 - 1 then
-                           S (Base + Ins.Dest) := Make_Small_Int (Ins.Imm_Int);
-                           Done := True;
-                        end if;
+                       when Op_Const_Int =>
+                            declare
+                               Dest_Slot : constant Natural := Base + Ins.Dest;
+                            begin
+                               if Dest_Slot >= 1 and then Dest_Slot <= P.Stack.all'Length then
+                                  S (Dest_Slot) := Make_Small_Int (Ins.Imm_Int);
+                                  Done := True;
+                               end if;
+                            end;
 
-                     when Op_Add_Int =>
+                      when Op_Add_Int =>
                         if Is_Small_Int (S (Base + Ins.Src1)) and then Is_Small_Int (S (Base + Ins.Src2)) then
                            declare
                               R : constant Integer_64 :=
@@ -1380,90 +1409,113 @@ package body Lang.VM.Machine is
                                          P.Stack (Base + M.Prog.Args (Ins.Args_First + A - 1));
                                     end loop;
                                     Lang.VM.Specialization.Note_Call
-                                      (M.Prog, Callee, Ins.Args_Count, SArgs, Callee, Timed);
+                                       (M.Prog, Callee, Ins.Args_Count, SArgs, Callee, Timed, P);
                                  end;
-                               end if;
-                               Extent := Natural'Max (M.Prog.Funcs (Callee).Frame_Size, Ins.Args_Count);
+                                end if;
+                                if Callee >= 1 and then Callee <= M.Prog.Funcs.all'Length then
+                                   Extent := Natural'Max (M.Prog.Funcs (Callee).Frame_Size, Ins.Args_Count);
+                                else
+                                   Extent := Ins.Args_Count;
+                                end if;
                                P.Frames (D).Pc := Pc;
-                               if Lang.VM.Specialization.Enabled and then P.Lim_Deny = 0
-                                 and then Lang.VM.Specialization.Kernel_Ready (Callee)
-                               then
-                                 declare
-                                    Args   : Lang.VM.Specialization.Arg_Array
-                                       := (others => Make_Small_Int (0));
-                                     Status : Lang.VM.Specialization.Kernel_Status;
-                                     Rv     : TW := Make_Small_Int (0);
-                                     Rb     : Boolean := False;
-                                     Resume : Natural := 0;
-                                     Cause  : Lang.VM.Specialization.Deopt_Cause;
-                                  begin
-                                     for A in 1 .. Ins.Args_Count loop
-                                        Args (A - 1) :=
-                                          P.Stack (Base + M.Prog.Args (Ins.Args_First + A - 1));
-                                     end loop;
-                                     Lang.VM.Specialization.Run_Kernel
-                                       (Callee, M.Prog.Funcs (Callee).Frame_Size,
-                                        M.Prog.Funcs (Callee).Code, Args, Ins.Args_Count,
-                                        P.Reductions, M, P, Status, Rv, Rb, Resume, Cause);
-                                     Lang.VM.Specialization.Note_Kernel (Callee, Cause);
-                                     if Status = Lang.VM.Specialization.Kernel_Returned then
-                                        if Ins.Has_Dest then
-                                           S (Base + Ins.Dest) := Rv;
-                                        end if;
-                                        Kernel_Fast := True;
-                                     else
-                                        Push_Frame (M, P, Callee, Extent, Ins.Has_Dest, Ins.Dest, New_Base);
-                                        for R in 0 .. Extent - 1 loop
-                                           case Lang.VM.Specialization.Reg_Kind_Of (R) is
-                                              when Lang.VM.Specialization.Reg_Undef =>
-                                                 null;
-                                              when Lang.VM.Specialization.Reg_Int =>
-                                                 P.Stack (New_Base + R) := Make_Small_Int
-                                                   (Unbox_Small_Int
-                                                     (Lang.VM.Specialization.Reg_Value_Of (R)));
-                                              when Lang.VM.Specialization.Reg_Bool =>
-                                                 P.Stack (New_Base + R) := Make_Bool
-                                                   (Unbox_Bool
-                                                     (Lang.VM.Specialization.Reg_Value_Of (R)));
-                                              when Lang.VM.Specialization.Reg_Imm
-                                                 | Lang.VM.Specialization.Reg_Heap
-                                                 | Lang.VM.Specialization.Reg_Box =>
-                                                 P.Stack (New_Base + R) :=
-                                                   Lang.VM.Specialization.Reg_Value_Of (R);
-                                           end case;
-                                        end loop;
-                                        P.Frames (P.Depth).Pc := Resume;
-                                     end if;
-                                     Kernel_Done := True;
-                                  end;
-                              end if;
+                                if Lang.VM.Specialization.Enabled and then P.Lim_Deny = 0
+                                  then
+                                   declare
+                                      Kernel_Idx : constant Natural :=
+                                         Lang.VM.Specialization.Kernel_Index_Of (Callee);
+                                   begin
+                                      if Kernel_Idx /= 0
+                                        and then Lang.VM.Specialization.Kernel_Ready (Kernel_Idx)
+                                      then
+                                         declare
+                                            Args   : Lang.VM.Specialization.Arg_Array
+                                               := (others => Make_Small_Int (0));
+                                             Status : Lang.VM.Specialization.Kernel_Status;
+                                             Rv     : TW := Make_Small_Int (0);
+                                             Rb     : Boolean := False;
+                                             Resume : Natural := 0;
+                                             Cause  : Lang.VM.Specialization.Deopt_Cause;
+                                             SK_Kind  : Lang.VM.Specialization.Reg_State_Array;
+                                             SK_Value : Lang.VM.Specialization.Val_State_Array;
+                                          begin
+                                             for A in 1 .. Ins.Args_Count loop
+                                                Args (A - 1) :=
+                                                  P.Stack (Base + M.Prog.Args (Ins.Args_First + A - 1));
+                                             end loop;
+                                             Lang.VM.Specialization.Run_Kernel
+                                               (Kernel_Idx,
+                                                (if Callee >= 1 and then Callee <= M.Prog.Funcs.all'Length 
+                                                 then M.Prog.Funcs (Callee).Frame_Size else Ins.Args_Count),
+                                                (if Callee >= 1 and then Callee <= M.Prog.Funcs.all'Length
+                                                 then M.Prog.Funcs (Callee).Code else null),
+                                                Args, Ins.Args_Count,
+                                                P.Reductions, M, P, Status, Rv, Rb, Resume, Cause,
+                                                SK_Kind, SK_Value);
+                                             Lang.VM.Specialization.Note_Kernel (Kernel_Idx, Cause);
+                                             S := P.Stack;
+                                             if Status = Lang.VM.Specialization.Kernel_Returned then
+                                                if Ins.Has_Dest then
+                                                   S (Base + Ins.Dest) := Rv;
+                                                end if;
+                                                Kernel_Fast := True;
+                                             else
+                                                Push_Frame (M, P, Callee, Extent, Ins.Has_Dest, Ins.Dest, New_Base);
+                                                for R in 0 .. Extent - 1 loop
+                                                   case Lang.VM.Specialization.Reg_Kind_Of (R, SK_Kind) is
+                                                      when Lang.VM.Specialization.Reg_Undef =>
+                                                         null;
+                                                      when Lang.VM.Specialization.Reg_Int =>
+                                                         P.Stack (New_Base + R) := Make_Small_Int
+                                                            (Unbox_Small_Int
+                                                               (Lang.VM.Specialization.Reg_Value_Of (R, SK_Value)));
+                                                      when Lang.VM.Specialization.Reg_Bool =>
+                                                         P.Stack (New_Base + R) := Make_Bool
+                                                            (Unbox_Bool
+                                                               (Lang.VM.Specialization.Reg_Value_Of (R, SK_Value)));
+                                                      when Lang.VM.Specialization.Reg_Imm
+                                                         | Lang.VM.Specialization.Reg_Heap
+                                                         | Lang.VM.Specialization.Reg_Box =>
+                                                         P.Stack (New_Base + R) :=
+                                                               Lang.VM.Specialization.Reg_Value_Of (R, SK_Value);
+                                                   end case;
+                                                end loop;
+                                                P.Frames (P.Depth).Pc := Resume;
+                                             end if;
+                                             Kernel_Done := True;
+                                          end;
+                                      end if;
+                                   end;
+                               end if;
                               if not Kernel_Done then
                                  Push_Frame (M, P, Callee, Extent, Ins.Has_Dest, Ins.Dest, New_Base);
                                  for A in 1 .. Ins.Args_Count loop
                                     P.Stack (New_Base + A - 1) :=
                                       P.Stack (Base + M.Prog.Args (Ins.Args_First + A - 1));
                                  end loop;
-                                 if Timed then
-                                    Lang.VM.Specialization.Start_Sample (P.Depth);
-                                 end if;
+                                  if Timed then
+                                     Lang.VM.Specialization.Start_Sample (P, P.Depth);
+                                  end if;
                               end if;
                            end;
                         end if;
-                        if not Kernel_Fast then
-                           D := P.Depth;
-                           if D > 0 then
-                              Fr := P.Frames (D);
-                              Fn := M.Prog.Funcs (Fr.Func);
-                              Base := Fr.Base;
-                              S := P.Stack;
-                              Pc := Fr.Pc;
-                           end if;
-                        end if;
+                         if not Kernel_Fast then
+                             D := P.Depth;
+                             if D > 0 then
+                                Fr := P.Frames (D);
+                                if Fr.Func >= 1 and then Fr.Func <= M.Prog.Funcs.all'Length then
+                                   Fn := M.Prog.Funcs (Fr.Func);
+                                   P.Frames (D).Reg_Count := Fn.Frame_Size;
+                                   Base := Fr.Base;
+                                   S := P.Stack;
+                                   Pc := Fr.Pc;
+                                end if;
+                             end if;
+                         end if;
 
                      when Op_Ret =>
-                        if Lang.VM.Specialization.Enabled then
-                           Lang.VM.Specialization.Note_Return (D);
-                        end if;
+                         if Lang.VM.Specialization.Enabled then
+                            Lang.VM.Specialization.Note_Return (P, D);
+                         end if;
                         declare
                            RetVal : constant TW :=
                              (if Ins.Has_Src1 then S (Base + Ins.Src1) else Zero);
@@ -1477,16 +1529,18 @@ package body Lang.VM.Machine is
                               P.Stack (P.Frames (P.Depth).Base + Fr.Ret_Dest) := RetVal;
                            end if;
                         end;
-                         if P.Depth > 0 then
-                            D := P.Depth;
-                            Fr := P.Frames (D);
-                            Fn := M.Prog.Funcs (Fr.Func);
-                            Base := Fr.Base;
-                            S := P.Stack;
-                            Pc := Fr.Pc;
-                            Set_Frame_Dirty (P, D);
-                         end if;
-                      when Op_Call_Indirect =>
+                          if P.Depth > 0 then
+                             D := P.Depth;
+                             Fr := P.Frames (D);
+                             if Fr.Func >= 1 and then Fr.Func <= M.Prog.Funcs.all'Length then
+                                Fn := M.Prog.Funcs (Fr.Func);
+                                Base := Fr.Base;
+                                S := P.Stack;
+                                Pc := Fr.Pc;
+                                Set_Frame_Dirty (P, D);
+                             end if;
+                          end if;
+                       when Op_Call_Indirect =>
                         P.Frames (D).Pc := Pc;
                         declare
                            W        : constant TW := S (Base + Ins.Src1);
@@ -1516,14 +1570,17 @@ package body Lang.VM.Machine is
                                 P.Stack (Base + M.Prog.Args (Ins.Args_First + A - 1));
                            end loop;
                         end;
-                        D := P.Depth;
-                        if D > 0 then
-                           Fr := P.Frames (D);
-                           Fn := M.Prog.Funcs (Fr.Func);
-                           Base := Fr.Base;
-                           S := P.Stack;
-                           Pc := Fr.Pc;
-                        end if;
+                          D := P.Depth;
+                          if D > 0 then
+                             Fr := P.Frames (D);
+                             if Fr.Func >= 1 and then Fr.Func <= M.Prog.Funcs.all'Length then
+                                Fn := M.Prog.Funcs (Fr.Func);
+                                P.Frames (D).Reg_Count := Fn.Frame_Size;
+                                Base := Fr.Base;
+                                S := P.Stack;
+                                Pc := Fr.Pc;
+                             end if;
+                          end if;
 
                      when Op_Spawn =>
                         declare
@@ -1725,14 +1782,17 @@ package body Lang.VM.Machine is
                               end;
                            end if;
                         end;
-                        if P.Depth > D then
-                           D := P.Depth;
-                           Fr := P.Frames (D);
-                           Fn := M.Prog.Funcs (Fr.Func);
-                           Base := Fr.Base;
-                           S := P.Stack;
-                           Pc := Fr.Pc;
-                        end if;
+                          if P.Depth > D then
+                             D := P.Depth;
+                             Fr := P.Frames (D);
+                             if Fr.Func >= 1 and then Fr.Func <= M.Prog.Funcs.all'Length then
+                                Fn := M.Prog.Funcs (Fr.Func);
+                                P.Frames (D).Reg_Count := Fn.Frame_Size;
+                                Base := Fr.Base;
+                                S := P.Stack;
+                                Pc := Fr.Pc;
+                             end if;
+                          end if;
 
                      when Op_Drop =>
                         declare
@@ -1783,14 +1843,17 @@ package body Lang.VM.Machine is
                                  Push_Frame (M, P, DropFn, Extent, False, 0, New_Base);
                                  P.Stack (New_Base) := V;
                               end;
-                              D := P.Depth;
-                              if D > 0 then
-                                 Fr := P.Frames (D);
-                                 Fn := M.Prog.Funcs (Fr.Func);
-                                 Base := Fr.Base;
-                                 S := P.Stack;
-                                 Pc := Fr.Pc;
-                              end if;
+                                D := P.Depth;
+                                if D > 0 then
+                                   Fr := P.Frames (D);
+                                   if Fr.Func >= 1 and then Fr.Func <= M.Prog.Funcs.all'Length then
+                                      Fn := M.Prog.Funcs (Fr.Func);
+                                      P.Frames (D).Reg_Count := Fn.Frame_Size;
+                                      Base := Fr.Base;
+                                      S := P.Stack;
+                                      Pc := Fr.Pc;
+                                   end if;
+                                end if;
                            end if;
                         end;
 

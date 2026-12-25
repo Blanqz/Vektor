@@ -2,6 +2,7 @@ with Lang.VM.Gc_Policy;
 with Ada.Unchecked_Deallocation;
 with Ada.Containers.Vectors;
 with Ada.Containers.Doubly_Linked_Lists;
+with Ada.Real_Time;
 with GNAT.Sockets;
 with Ada.Containers.Indefinite_Hashed_Maps;
 with Ada.Strings.Hash;
@@ -269,7 +270,12 @@ package Lang.VM.Machine is
            Shadow_Barrier_Misses : Natural := 0;
            Handshake_Deadline : Natural := 0;
            Handshake_Acked    : Boolean := False;
-           Min_Dirty_Depth : Natural := 0;
+           Min_Dirty_Depth    : Natural := 0;
+           Spec_Sample_Active : Boolean := False;
+           Spec_Sample_Depth  : Natural := 0;
+           Spec_Sample_Slice  : Natural := 0;
+           Spec_Sample_Owner  : Natural := 0;
+           Spec_Sample_Start  : Ada.Real_Time.Time := Ada.Real_Time.Time_First;
        end record;
 
    package Process_Vectors is new Ada.Containers.Vectors (Positive, Process_Access);

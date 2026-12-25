@@ -11,7 +11,9 @@ procedure Run_Kernel (Index       : Natural;
                       Ret_Value   : out Word;
                       Ret_Is_Bool : out Boolean;
                       Resume_Pc   : out Natural;
-                      Cause       : out Deopt_Cause)
+                          Cause       : out Deopt_Cause;
+                          Out_Reg_Kind: out Reg_State_Array;
+                          Out_Reg_Value: out Val_State_Array)
 is
    procedure Kernel_Body (Frame_Size  : Natural;
                           Code        : Lang.VM.Code.Code_Access;
@@ -24,9 +26,11 @@ is
                           Ret_Value   : out Word;
                           Ret_Is_Bool : out Boolean;
                           Resume_Pc   : out Natural;
-                          Cause       : out Deopt_Cause)
+                          Cause       : out Deopt_Cause;
+                          Kinds       : in out Reg_State_Array;
+                          Vals        : in out Val_State_Array)
    is
-      N  : constant Natural := Code.all'Length;
+      N  : constant Natural := (if Code = null then 0 else Code.all'Length);
       Pc : Natural := 1;
 
       procedure Deopt (At_Pc : Natural; Why : Deopt_Cause; Refund : Boolean) is
@@ -41,12 +45,12 @@ is
 
       function Int_Of (R : Natural) return Small_Value is
       begin
-         return Unbox_Small_Int (Val_Of (R));
+         return Unbox_Small_Int (Vals (R));
       end Int_Of;
 
       function Bool_Of (R : Natural) return Boolean is
       begin
-         return Unbox_Bool (Val_Of (R));
+         return Unbox_Bool (Vals (R));
       end Bool_Of;
 
    begin
@@ -56,12 +60,17 @@ is
       Resume_Pc := 1;
       Cause := Cause_None;
 
+      if Code = null then
+         Deopt (1, Cause_Control, Refund => False);
+         return;
+      end if;
+
       for R in 0 .. Natural'Max (Frame_Size, Arity) - 1 loop
-         Kind_Of (R) := Reg_Undef;
+         Kinds (R) := Reg_Undef;
       end loop;
       for A in 0 .. Arity - 1 loop
-         Val_Of (A) := Args (A);
-         Kind_Of (A) := Classify (Args (A));
+         Vals (A) := Args (A);
+         Kinds (A) := Classify (Args (A));
       end loop;
 
       loop
@@ -90,26 +99,26 @@ is
                   null;
 
                when Lang.VM.IR.Op_Const_Int =>
-                  Kind_Of (Ins.Dest) := Reg_Int;
-                  Val_Of (Ins.Dest) := Make_Small_Int (Ins.Imm_Int);
+                  Kinds (Ins.Dest) := Reg_Int;
+                  Vals (Ins.Dest) := Make_Small_Int (Ins.Imm_Int);
 
                when Lang.VM.IR.Op_Const_Bool =>
-                  Kind_Of (Ins.Dest) := Reg_Bool;
-                  Val_Of (Ins.Dest) := Make_Bool (Ins.Imm_Bool);
+                  Kinds (Ins.Dest) := Reg_Bool;
+                  Vals (Ins.Dest) := Make_Bool (Ins.Imm_Bool);
 
                when Lang.VM.IR.Op_Const_None =>
-                  Kind_Of (Ins.Dest) := Reg_Imm;
-                  Val_Of (Ins.Dest) := Make_None;
+                  Kinds (Ins.Dest) := Reg_Imm;
+                  Vals (Ins.Dest) := Make_None;
 
                when Lang.VM.IR.Op_Move =>
-                  Kind_Of (Ins.Dest) := Kind_Of (Ins.Src1);
-                  Val_Of (Ins.Dest) := Val_Of (Ins.Src1);
+                  Kinds (Ins.Dest) := Kinds (Ins.Src1);
+                  Vals (Ins.Dest) := Vals (Ins.Src1);
 
                when Lang.VM.IR.Op_Add_Int | Lang.VM.IR.Op_Sub_Int | Lang.VM.IR.Op_Mul_Int
                   | Lang.VM.IR.Op_Div_Int | Lang.VM.IR.Op_Mod_Int =>
                   declare
-                     K1 : constant Reg_Kind := Kind_Of (Ins.Src1);
-                     K2 : constant Reg_Kind := Kind_Of (Ins.Src2);
+                     K1 : constant Reg_Kind := Kinds (Ins.Src1);
+                     K2 : constant Reg_Kind := Kinds (Ins.Src2);
                   begin
                      if K1 = Reg_Int and then K2 = Reg_Int then
                         declare
@@ -144,8 +153,8 @@ is
                            if not Ok or else not Is_Small (R) then
                               Fault := Cause_Range;
                            else
-                              Kind_Of (Ins.Dest) := Reg_Int;
-                              Val_Of (Ins.Dest) := Make_Small_Int (R);
+                              Kinds (Ins.Dest) := Reg_Int;
+                              Vals (Ins.Dest) := Make_Small_Int (R);
                            end if;
                         end;
                      else
@@ -155,8 +164,8 @@ is
 
                when Lang.VM.IR.Op_Icmp =>
                   declare
-                     K1 : constant Reg_Kind := Kind_Of (Ins.Src1);
-                     K2 : constant Reg_Kind := Kind_Of (Ins.Src2);
+                     K1 : constant Reg_Kind := Kinds (Ins.Src1);
+                     K2 : constant Reg_Kind := Kinds (Ins.Src2);
                   begin
                       if K1 = Reg_Undef or else K2 = Reg_Undef then
                          Fault := Cause_Type;
@@ -174,31 +183,31 @@ is
                                when Lang.VM.IR.Cmp_Gt => T := A > B;
                                when Lang.VM.IR.Cmp_Ge => T := A >= B;
                             end case;
-                            Kind_Of (Ins.Dest) := Reg_Bool;
-                            Val_Of (Ins.Dest) := Make_Bool (T);
+                            Kinds (Ins.Dest) := Reg_Bool;
+                            Vals (Ins.Dest) := Make_Bool (T);
                          end;
                       elsif K1 = K2 then
-                        declare
-                           T : Boolean := False;
-                        begin
-                           case Ins.Cmp is
-                              when Lang.VM.IR.Cmp_Eq => T := Val_Of (Ins.Src1) = Val_Of (Ins.Src2);
-                              when Lang.VM.IR.Cmp_Ne => T := Val_Of (Ins.Src1) /= Val_Of (Ins.Src2);
-                              when others => Fault := Cause_Type;
-                           end case;
-                           if Fault = Cause_None then
-                              Kind_Of (Ins.Dest) := Reg_Bool;
-                              Val_Of (Ins.Dest) := Make_Bool (T);
-                           end if;
-                        end;
-                     else
-                        Fault := Cause_Type;
-                     end if;
+                         declare
+                            T : Boolean := False;
+                         begin
+                            case Ins.Cmp is
+                               when Lang.VM.IR.Cmp_Eq => T := Vals (Ins.Src1) = Vals (Ins.Src2);
+                               when Lang.VM.IR.Cmp_Ne => T := Vals (Ins.Src1) /= Vals (Ins.Src2);
+                               when others => Fault := Cause_Type;
+                            end case;
+                            if Fault = Cause_None then
+                               Kinds (Ins.Dest) := Reg_Bool;
+                               Vals (Ins.Dest) := Make_Bool (T);
+                            end if;
+                         end;
+                      else
+                         Fault := Cause_Type;
+                      end if;
                   end;
 
                when Lang.VM.IR.Op_Br =>
                   declare
-                     K : constant Reg_Kind := Kind_Of (Ins.Src1);
+                     K : constant Reg_Kind := Kinds (Ins.Src1);
                   begin
                      if K = Reg_Bool then
                         if Bool_Of (Ins.Src1) then
@@ -228,42 +237,42 @@ is
                         new Lang.VM.Machine.Value_Array (1 .. Nf);
                   begin
                      for I in 1 .. Nf loop
-                        F (I) := Val_Of (M.Prog.Args (Ins.Args_First + I - 1));
+                        F (I) := Vals (M.Prog.Args (Ins.Args_First + I - 1));
                      end loop;
                      Lang.VM.Machine.Obj_At (P, Slot).Fields := F;
                      Lang.VM.Machine.Obj_At (P, Slot).Count := Nf;
                      Lang.VM.Machine.Obj_At (P, Slot).Drop := M.Prog.Drops (Ins.Str);
                      Lang.VM.Machine.Obj_At (P, Slot).Type_Name := Lang.VM.Text.Empty;
-                     Kind_Of (Ins.Dest) := Reg_Heap;
-                     Val_Of (Ins.Dest) := Lang.VM.Machine.Obj_Ptr (Slot);
+                     Kinds (Ins.Dest) := Reg_Heap;
+                     Vals (Ins.Dest) := Lang.VM.Machine.Obj_Ptr (Slot);
                   end;
 
                when Lang.VM.IR.Op_FieldGet =>
                   declare
-                     O : constant Natural := Lang.VM.Machine.Obj_Slot (P, Val_Of (Ins.Src1));
+                     O : constant Natural := Lang.VM.Machine.Obj_Slot (P, Vals (Ins.Src1));
                   begin
                      if O > 0 and then Ins.Field_Index < Lang.VM.Machine.Obj_At (P, O).Count then
-                        Val_Of (Ins.Dest) :=
+                        Vals (Ins.Dest) :=
                           Lang.VM.Machine.Obj_At (P, O).Fields (Ins.Field_Index + 1);
-                        Kind_Of (Ins.Dest) := Classify (Val_Of (Ins.Dest));
+                        Kinds (Ins.Dest) := Classify (Vals (Ins.Dest));
                      end if;
                   end;
 
                when Lang.VM.IR.Op_FieldSet =>
                   declare
-                     O : constant Natural := Lang.VM.Machine.Obj_Slot (P, Val_Of (Ins.Src1));
+                     O : constant Natural := Lang.VM.Machine.Obj_Slot (P, Vals (Ins.Src1));
                   begin
                      if O > 0 and then Ins.Field_Index < Lang.VM.Machine.Obj_At (P, O).Count then
                         Lang.VM.Machine.Obj_At (P, O).Fields (Ins.Field_Index + 1) :=
-                          Val_Of (Ins.Src2);
+                           Vals (Ins.Src2);
                      end if;
                   end;
 
                when Lang.VM.IR.Op_Ret =>
-                  case Kind_Of (Ins.Src1) is
+                  case Kinds (Ins.Src1) is
                      when Reg_Int | Reg_Bool | Reg_Imm | Reg_Heap | Reg_Box =>
-                        Ret_Value := Val_Of (Ins.Src1);
-                        Ret_Is_Bool := Kind_Of (Ins.Src1) = Reg_Bool;
+                        Ret_Value := Vals (Ins.Src1);
+                        Ret_Is_Bool := Kinds (Ins.Src1) = Reg_Bool;
                         Status := Kernel_Returned;
                         return;
                      when Reg_Undef =>
@@ -284,17 +293,29 @@ is
    end Kernel_Body;
    Sampled : Boolean;
    T0      : Ada.Real_Time.Time;
+   Kinds   : Reg_State_Array;
+   Vals    : Val_State_Array;
 begin
+   The_Mutex.Acquire;
    Kernel_Calls := Sat_Inc (Kernel_Calls);
    Sampled := Kernel_Calls mod Sample_Every = 0 and then Kernel_Ready (Index);
+   The_Mutex.Release;
    if Sampled then
       T0 := Ada.Real_Time.Clock;
    end if;
    Kernel_Body (Frame_Size, Code, Args, Arity, Reductions, M, P, Status, Ret_Value,
-                Ret_Is_Bool, Resume_Pc, Cause);
+                Ret_Is_Bool, Resume_Pc, Cause, Kinds, Vals);
+    Out_Reg_Kind := Kinds;
+    Out_Reg_Value := Vals;
 
-   if Sampled and then Status = Kernel_Returned then
-      Record_Sample (Kernel_Owner (Index), Kernel => True,
-                     Elapsed => Ns (Ada.Real_Time."-" (Ada.Real_Time.Clock, T0)));
-   end if;
+    if Sampled and then Status = Kernel_Returned then
+       declare
+          local_owner : constant Natural := Kernel_Owner (Index);
+       begin
+          The_Mutex.Acquire;
+          The_Mutex.Release;
+          Record_Sample (local_owner, Kernel => True,
+                         Elapsed => Ns (Ada.Real_Time."-" (Ada.Real_Time.Clock, T0)));
+       end;
+    end if;
 end Run_Kernel;

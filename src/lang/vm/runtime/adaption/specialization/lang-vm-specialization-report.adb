@@ -13,6 +13,7 @@ function Report return String is
       end if;
    end State_Of;
 begin
+   The_Mutex.Acquire;
    for I in Profiles'Range loop
       if Profiles (I).Calls > 0 or else Profiles (I).Spec_Index /= 0 then
          Ada.Strings.Unbounded.Append
@@ -38,18 +39,26 @@ begin
       end if;
    end loop;
 
-   Ada.Strings.Unbounded.Append
-     (Text,
-      "specialize: totals installed=" & Img (Totals.Installed)
-      & " rejected=" & Img (Totals.Rejected)
-      & " retired=" & Img (Totals.Retired)
-      & " hits=" & Img (Statistics.Hits)
-      & " guard_failures=" & Img (Totals.Guard_Failures)
-      & " kernel_runs=" & Img (Totals.Kernel_Runs)
-      & " kernel_deopts=" & Img (Totals.Kernel_Deopts)
-      & " kernel_yields=" & Img (Totals.Kernel_Yields)
-      & " compile_us=" & Img (Totals.Compile_Us)
-      & ASCII.LF);
+   declare
+      H : Natural := 0;
+   begin
+      for I in Profiles'Range loop
+         H := H + Profiles (I).Spec_Calls;
+      end loop;
+      Ada.Strings.Unbounded.Append
+        (Text,
+         "specialize: totals installed=" & Img (Totals.Installed)
+         & " rejected=" & Img (Totals.Rejected)
+         & " retired=" & Img (Totals.Retired)
+         & " hits=" & Img (H)
+         & " guard_failures=" & Img (Totals.Guard_Failures)
+         & " kernel_runs=" & Img (Totals.Kernel_Runs)
+         & " kernel_deopts=" & Img (Totals.Kernel_Deopts)
+         & " kernel_yields=" & Img (Totals.Kernel_Yields)
+         & " compile_us=" & Img (Totals.Compile_Us)
+         & ASCII.LF);
+   end;
+   The_Mutex.Release;
 
    return Ada.Strings.Unbounded.To_String (Text);
 end Report;

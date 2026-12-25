@@ -308,15 +308,10 @@ begin
           Lang.VM.Vertumnus.Inject_Fault (To_String (Vertumnus_Fault));
        end if;
        Mach.Modu := M;
-      if Specialize then
-         if Thread_Count /= 1 then
-            Put_Line (Standard_Error, "usage: --specialize needs --threads 1");
-            Ada.Command_Line.Set_Exit_Status (Ada.Command_Line.Failure);
-            return;
-         end if;
-         Lang.VM.Specialization.Enabled := True;
-         Mach.Jit_Threshold := 0;
-      end if;
+       if Specialize then
+          Lang.VM.Specialization.Enabled := True;
+          Mach.Jit_Threshold := 0;
+       end if;
       Run (Mach, "main", Thread_Count);
       if Mach.Shared.Registry.Violations > 0 then
          -- A limit ended a process (phase 8): reported already; the run is a failure.
